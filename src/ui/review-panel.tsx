@@ -1,1 +1,387 @@
-// Explanation, accept/reject, change request, and take-control UI placeholder.
+import type { PanelInput } from "@opencode/plugin/tui/context";
+import { usePlugin } from "@opencode/plugin/tui";
+import { For, Show, createMemo, type Accessor } from "solid-js";
+import {
+  getCurrentCell,
+  type CellStatus,
+  type TrainingCell,
+  type TrainingSessionState,
+} from "../shared/types.js";
+
+export const TRAINING_PANEL_NAME = "training-wheels.panel";
+
+export interface PanelActionItem {
+  readonly id:
+    | "try_yourself"
+    | "let_agent"
+    | "review_and_update"
+    | "accept"
+    | "reject"
+    | "take_control"
+    | "give_back"
+    | "stop";
+  readonly key: string;
+  readonly label: string;
+  readonly description: string;
+}
+
+export function formatCellStatusBadge(status: CellStatus): string {
+  switch (status) {
+    case "accepted":
+      return "[x]";
+    case "awaiting_choice":
+      return "[?]";
+    case "human_attempt":
+      return "[YOU]";
+    case "agent_writing":
+      return "[...]";
+    case "awaiting_decision":
+      return "[REV]";
+    case "pending":
+    default:
+      return "[ ]";
+  }
+}
+
+export function formatFooterStatus(state: TrainingSessionState | null | undefined): string {
+  if (!state || !state.active) return "";
+  const total = state.cells.length;
+  const driver = state.control === "human" ? "YOU" : "AGENT";
+  if (total === 0) {
+    return `TW: planning [${driver}]`;
+  }
+  if (state.completed) {
+    return `TW: done (${total}/${total})`;
+  }
+  const current = getCurrentCell(state);
+  const idx = Math.max(1, state.currentCellIndex + 1);
+  return `TW: ${idx}/${total} [${driver}] ${current?.title ?? ""}`.trim();
+}
+
+export function getAvailableActions(
+  state: TrainingSessionState | null | undefined,
+): PanelActionItem[] {
+  if (!state || !state.active) return [];
+  const current = getCurrentCell(state);
+  const actions: PanelActionItem[] = [];
+
+  if (current?.status === "awaiting_choice") {
+    actions.push(
+      {
+        id: "try_yourself",
+        key: "1",
+        label: "Try it yourself",
+        description: "Write code or pseudocode directly in the right-side editor",
+      },
+      {
+        id: "let_agent",
+        key: "2",
+        label: "Let agent do this",
+        description: "Watch the agent implement this cell visibly in the editor",
+      },
+    );
+  } else if (current?.status === "human_attempt") {
+    actions.push({
+      id: "review_and_update",
+      key: "r",
+      label: "Review and update the code",
+      description: "Have the agent review your code/pseudocode and write the clean implementation",
+    });
+  } else if (current?.status === "awaiting_decision") {
+    actions.push(
+      {
+        id: "accept",
+        key: "a",
+        label: "Accept",
+        description: "Keep this cell's changes and move to the next cell",
+      },
+      {
+        id: "reject",
+        key: "x",
+        label: "Reject",
+        description: "Roll back this entire cell to pre-cell state and specify changes",
+      },
+    );
+  }
+
+  if (state.control === "agent") {
+    actions.push({
+      id: "take_control",
+      key: "t",
+      label: "Take control",
+      description: "Pause agent input and edit the right-side editor yourself",
+    });
+  } else if (current?.status !== "human_attempt") {
+    actions.push({
+      id: "give_back",
+      key: "g",
+      label: "Give control back",
+      description: "Resync your live buffer edits and return control to the agent",
+    });
+  }
+
+  actions.push({
+    id: "stop",
+    key: "s",
+    label: "Stop protocol",
+    description: "Exit Training Wheels mode and re-enable normal editing",
+  });
+
+  return actions;
+}
+
+export interface TrainingReviewPanelProps {
+  readonly panel: PanelInput;
+  readonly getState: (sessionID: string) => TrainingSessionState | null;
+  readonly onAction: (sessionID: string, action: PanelActionItem["id"]) => Promise<void>;
+}
+
+export function TrainingReviewPanel(props: TrainingReviewPanelProps) {
+  const context = usePlugin();
+  const state = createMemo(() => props.getState(props.panel.sessionID));
+  const currentCell = createMemo(() => getCurrentCell(state()));
+  const actions = createMemo(() => getAvailableActions(state()));
+
+  const runAction = (id: PanelActionItem["id"]) => {
+    void props.onAction(props.panel.sessionID, id);
+  };
+
+  const openActionMenu = async () => {
+    const items = actions();
+    if (items.length === 0) return;
+    const picked = await context.ui.dialog.select<PanelActionItem["id"]>({
+      title: "Training Wheels Action",
+      options: items.map((item) => ({
+        title: `[${item.key}] ${item.label}`,
+        value: item.id,
+        description: item.description,
+      })),
+    });
+    if (picked) {
+      await props.onAction(props.panel.sessionID, picked);
+    }
+  };
+
+  context.keymap.layer(() => ({
+    commands: [
+      {
+        id: "training-wheels.panel.try",
+        title: "Try it yourself",
+        bind: "1",
+        enabled: () => currentCell()?.status === "awaiting_choice",
+        run: () => runAction("try_yourself"),
+      },
+      {
+        id: "training-wheels.panel.agent",
+        title: "Let agent do this",
+        bind: "2",
+        enabled: () => currentCell()?.status === "awaiting_choice",
+        run: () => runAction("let_agent"),
+      },
+      {
+        id: "training-wheels.panel.review",
+        title: "Review and update the code",
+        bind: "r",
+        enabled: () => currentCell()?.status === "human_attempt",
+        run: () => runAction("review_and_update"),
+      },
+      {
+        id: "training-wheels.panel.accept",
+        title: "Accept cell",
+        bind: "a",
+        enabled: () => currentCell()?.status === "awaiting_decision",
+        run: () => runAction("accept"),
+      },
+      {
+        id: "training-wheels.panel.reject",
+        title: "Reject cell",
+        bind: "x",
+        enabled: () => currentCell()?.status === "awaiting_decision",
+        run: () => runAction("reject"),
+      },
+      {
+        id: "training-wheels.panel.take",
+        title: "Take control",
+        bind: "t",
+        enabled: () => state()?.active === true && state()?.control === "agent",
+        run: () => runAction("take_control"),
+      },
+      {
+        id: "training-wheels.panel.give",
+        title: "Give control back",
+        bind: "g",
+        enabled: () =>
+          state()?.active === true &&
+          state()?.control === "human" &&
+          currentCell()?.status !== "human_attempt",
+        run: () => runAction("give_back"),
+      },
+      {
+        id: "training-wheels.panel.stop",
+        title: "Stop protocol",
+        bind: "s",
+        enabled: () => state()?.active === true,
+        run: () => runAction("stop"),
+      },
+      {
+        id: "training-wheels.panel.menu",
+        title: "Action menu",
+        bind: "enter",
+        run: () => openActionMenu(),
+      },
+      {
+        id: "training-wheels.panel.fullscreen",
+        title: "Toggle fullscreen",
+        bind: "f",
+        run: props.panel.toggleFullscreen,
+      },
+      {
+        id: "training-wheels.panel.close",
+        title: "Close panel",
+        bind: "q",
+        run: props.panel.close,
+      },
+    ],
+  }));
+
+  const textBase = () => (context.theme as any)?.text?.base;
+  const textMuted = () => (context.theme as any)?.text?.weak ?? (context.theme as any)?.text?.muted;
+  const textAccent = () => (context.theme as any)?.text?.accent ?? (context.theme as any)?.text?.strong;
+
+  return (
+    <box flexDirection="column" padding={1} gap={1}>
+      <box flexDirection="row" justifyContent="space-between">
+        <text fg={textAccent()}>
+          <b>TRAINING WHEELS PROTOCOL</b>
+        </text>
+        <Show when={state()?.active}>
+          <text fg={textBase()}>
+            {state()!.control === "human" ? "[YOU DRIVING]" : "[AGENT DRIVING]"}
+          </text>
+        </Show>
+      </box>
+
+      <Show
+        when={state()}
+        fallback={
+          <text fg={textMuted()}>
+            No active training session. Run /training-wheels-protocol &lt;task&gt; to start.
+          </text>
+        }
+      >
+        {(s: Accessor<TrainingSessionState>) => (
+          <scrollbox flexGrow={1}>
+            <box flexDirection="column" gap={1}>
+              <text fg={textBase()}>Task: {s().task || "(describe a feature in chat)"}</text>
+              <text fg={textMuted()}>
+                Editor: {s().editor} | Right pane:{" "}
+                {s().cmux.available
+                  ? `${s().cmux.helperSurfaceID ?? "ready"}`
+                  : `unavailable (${s().cmux.note ?? "run inside cmux"})`}
+              </text>
+
+              <box flexDirection="column" marginTop={1}>
+                <text fg={textAccent()}>
+                  <b>Notebook Cells ({s().cells.length})</b>
+                </text>
+                <Show
+                  when={s().cells.length > 0}
+                  fallback={
+                    <text fg={textMuted()}>
+                      Waiting for the agent to inspect the project and plan cells...
+                    </text>
+                  }
+                >
+                  <For each={s().cells}>
+                    {(cell) => {
+                      const isCurrent = () => cell.index === s().currentCellIndex;
+                      return (
+                        <text fg={isCurrent() ? textAccent() : textBase()}>
+                          {isCurrent() ? "▸ " : "  "}
+                          {cell.index + 1}. {formatCellStatusBadge(cell.status)} {cell.title} (
+                          {cell.targetFile})
+                        </text>
+                      );
+                    }}
+                  </For>
+                </Show>
+              </box>
+
+              <Show when={currentCell()}>
+                {(cell: Accessor<TrainingCell>) => (
+                  <box flexDirection="column" marginTop={1} gap={1}>
+                    <text fg={textAccent()}>
+                      <b>
+                        Current Cell {cell().index + 1}: {cell().title}
+                      </b>
+                    </text>
+                    <text fg={textBase()}>Goal: {cell().goal}</text>
+                    <text fg={textMuted()}>
+                      File: {cell().targetFile}
+                      {cell().targetLine ? `:${cell().targetLine}` : ""} | Attempts saved:{" "}
+                      {cell().attempts.length}
+                    </text>
+
+                    <Show when={cell().status === "human_attempt"}>
+                      <text fg={textAccent()}>
+                        Write real code, partial code, or pseudocode directly in {cell().targetFile}{" "}
+                        in the right-side editor, then press [r] Review and update the code.
+                      </text>
+                    </Show>
+
+                    <Show when={cell().reviewNotes}>
+                      <box flexDirection="column">
+                        <text fg={textAccent()}>
+                          <b>Review of Your Attempt</b>
+                        </text>
+                        <text fg={textBase()}>{cell().reviewNotes}</text>
+                      </box>
+                    </Show>
+
+                    <Show when={cell().agentExplanation}>
+                      <box flexDirection="column">
+                        <text fg={textAccent()}>
+                          <b>Agent Reasoning &amp; Explanation</b>
+                        </text>
+                        <text fg={textBase()}>{cell().agentExplanation}</text>
+                      </box>
+                    </Show>
+
+                    <Show when={cell().feedbackHistory.length > 0}>
+                      <box flexDirection="column">
+                        <text fg={textMuted()}>
+                          <b>Previous Feedback</b>
+                        </text>
+                        <For each={cell().feedbackHistory}>
+                          {(fb, i) => (
+                            <text fg={textMuted()}>
+                              - #{i() + 1}: {fb}
+                            </text>
+                          )}
+                        </For>
+                      </box>
+                    </Show>
+                  </box>
+                )}
+              </Show>
+
+              <box flexDirection="column" marginTop={1}>
+                <text fg={textAccent()}>
+                  <b>Actions (press key or Enter for menu)</b>
+                </text>
+                <For each={actions()}>
+                  {(item) => (
+                    <text fg={textBase()}>
+                      [{item.key}] {item.label} — {item.description}
+                    </text>
+                  )}
+                </For>
+                <text fg={textMuted()}>[f] Fullscreen  [q] Close panel</text>
+              </box>
+            </box>
+          </scrollbox>
+        )}
+      </Show>
+    </box>
+  );
+}
