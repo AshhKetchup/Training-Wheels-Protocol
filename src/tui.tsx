@@ -357,7 +357,6 @@ export default Plugin.define({
           suggested: true,
           slash: {
             name: "training-wheels-protocol",
-            aliases: ["twp"],
             arguments: true,
           },
           run: (input) => runProtocolCommand(input),

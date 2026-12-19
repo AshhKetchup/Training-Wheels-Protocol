@@ -48,7 +48,7 @@ For each planned cell:
 ## Subcommands & Shortcuts
 
 ```text
-/training-wheels-protocol <task>            # Start protocol (alias: /twp)
+/training-wheels-protocol <task>            # Start protocol
 /training-wheels-protocol --editor nvim <t> # Explicit editor (neovim | helix)
 /training-wheels-protocol panel             # Open review panel
 /training-wheels-protocol status            # Show current cell and driver
@@ -77,7 +77,7 @@ bun test
 - `src/rpc.ts` — shared typed RPC contract (`training-wheels`).
 - `src/server/protocol.ts` — cell state machine, State A/B/C snapshots, rollback, and control handoff.
 - `src/server/tools.ts` — model tools (`training_plan_cells`, `training_open_cell`, `training_write_cell_code`, `training_run_visible_command`, `training_get_state`).
-- `src/server/commands.ts` — server slash command and active session instructions.
+- `src/server/commands.ts` — active session instruction builder and sync helper.
 - `src/server/adapters/cmux.ts` — caller-scoped, non-focus-stealing `cmux` right-pane controller.
 - `src/server/adapters/msgpack.ts` & `src/server/adapters/neovim.ts` — zero-dependency MessagePack-RPC client and live Neovim buffer/mode adapter.
 - `src/server/adapters/helix.ts` — placeholder Helix adapter (disk-level fallback; live remote buffer RPC not yet supported).

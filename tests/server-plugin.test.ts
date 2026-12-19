@@ -139,7 +139,7 @@ describe("server plugin integration", () => {
       "training_run_visible_command",
       "training_write_cell_code",
     ]);
-    expect(mock.commands.has("training-wheels-protocol")).toBe(true);
+    expect(mock.commands.size).toBe(0);
 
     // Before training starts, direct edit hook allows execution.
     for (const hook of mock.toolBeforeHooks) {

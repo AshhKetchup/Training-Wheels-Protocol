@@ -6,7 +6,7 @@ import {
   type RpcGiveControlBackInput,
   type RpcStartInput,
 } from "./rpc.js";
-import { registerTrainingCommands, syncSessionInstructions } from "./server/commands.js";
+import { syncSessionInstructions } from "./server/commands.js";
 import { TrainingProtocolEngine } from "./server/protocol.js";
 import { registerTrainingTools } from "./server/tools.js";
 
@@ -154,7 +154,6 @@ export function createTrainingWheelsServerPlugin(options?: {
       };
 
       const toolRegistration = await registerTrainingTools(ctx, engine);
-      const commandRegistration = await registerTrainingCommands(ctx, engine);
 
       const toolBeforeHook = await ctx.tool.hook("execute.before", (event) => {
         if (!engine.isActive(event.sessionID)) return;
@@ -187,7 +186,6 @@ export function createTrainingWheelsServerPlugin(options?: {
 
       return async () => {
         await toolBeforeHook.dispose();
-        await commandRegistration.dispose();
         await toolRegistration.dispose();
         await rpcRegistration.dispose();
         await engine.dispose();
