@@ -497,4 +497,77 @@ describe("CmuxAdapter", () => {
       "enter",
     ]);
   });
+
+  test("prefers explicit TUI workspace override over stale shared-server env vars", async () => {
+    const { runner, calls } = createFakeRunner((args) => {
+      if (args[0] === "identify") {
+        return {
+          stdout: JSON.stringify({
+            caller: { workspace_ref: "STALE-DAEMON-WS", surface_ref: "STALE-DAEMON-SURF" },
+            focused: { workspace_ref: "LIVE-TUI-WS", surface_ref: "LIVE-TUI-SURF" },
+          }),
+        };
+      }
+      if (args[0] === "list-panes") {
+        return {
+          stdout: JSON.stringify({
+            panes: [
+              {
+                ref: "pane:10",
+                focused: true,
+                pixel_frame: { x: 0, y: 0 },
+                surface_refs: ["LIVE-TUI-SURF"],
+              },
+            ],
+          }),
+        };
+      }
+      if (args[0] === "new-pane") {
+        return {
+          stdout: JSON.stringify({ pane_ref: "pane:20", surface_ref: "surface:200" }),
+        };
+      }
+      return { stdout: "" };
+    });
+
+    const adapter = new CmuxAdapter({
+      runner,
+      env: {
+        CMUX_WORKSPACE_ID: "STALE-DAEMON-WS",
+        CMUX_SURFACE_ID: "STALE-DAEMON-SURF",
+      },
+    });
+
+    const binding = await adapter.ensureHelperPane({
+      cwd: "/workspace",
+      initialCommand: "printf ready",
+      workspaceID: "LIVE-TUI-WS",
+      callerSurfaceID: "LIVE-TUI-SURF",
+      existing: {
+        available: true,
+        workspaceID: "STALE-DAEMON-WS",
+        callerSurfaceID: "STALE-DAEMON-SURF",
+        helperPaneID: "pane:old",
+        helperSurfaceID: "surface:old",
+      },
+    });
+
+    expect(binding).toEqual({
+      available: true,
+      workspaceID: "LIVE-TUI-WS",
+      callerSurfaceID: "LIVE-TUI-SURF",
+      helperPaneID: "pane:20",
+      helperSurfaceID: "surface:200",
+    });
+
+    const listPanesCall = calls.find((c) => c[0] === "list-panes")!;
+    expect(listPanesCall).toContain("--workspace");
+    expect(listPanesCall).toContain("LIVE-TUI-WS");
+    expect(listPanesCall).not.toContain("STALE-DAEMON-WS");
+
+    const newPaneCall = calls.find((c) => c[0] === "new-pane")!;
+    expect(newPaneCall).toContain("--workspace");
+    expect(newPaneCall).toContain("LIVE-TUI-WS");
+    expect(newPaneCall).not.toContain("STALE-DAEMON-WS");
+  });
 });

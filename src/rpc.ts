@@ -35,6 +35,8 @@ export const TrainingWheelsRpc = Rpc.define({
           sessionID: { type: "string" },
           task: { type: "string" },
           editor: { type: "string", enum: ["neovim", "helix"] },
+          cmuxWorkspaceID: { type: "string" },
+          cmuxSurfaceID: { type: "string" },
         },
         required: ["sessionID"],
         additionalProperties: false,
@@ -238,6 +240,8 @@ export interface RpcStartInput {
   readonly sessionID: string;
   readonly task?: string;
   readonly editor?: EditorKind;
+  readonly cmuxWorkspaceID?: string;
+  readonly cmuxSurfaceID?: string;
 }
 
 export interface RpcChooseModeInput {

@@ -66,6 +66,8 @@ export interface EnsureHelperPaneOptions {
   readonly initialCommand?: string;
   readonly existing?: CmuxBinding;
   readonly reuseVisibleRightSurface?: boolean;
+  readonly workspaceID?: string;
+  readonly callerSurfaceID?: string;
 }
 
 export function looksLikeBusyEditorScreen(screen: string, title?: string): boolean {
@@ -177,7 +179,12 @@ export class CmuxAdapter {
     return this.runner(this.binary, args, { cwd, env: this.env });
   }
 
-  async identify(): Promise<CmuxBinding> {
+  async identify(override?: {
+    readonly workspaceID?: string;
+    readonly callerSurfaceID?: string;
+  }): Promise<CmuxBinding> {
+    const overrideWorkspace = override?.workspaceID?.trim() || undefined;
+    const overrideSurface = override?.callerSurfaceID?.trim() || undefined;
     const envWorkspace = this.env.CMUX_WORKSPACE_ID?.trim() || undefined;
     const envSurface = this.env.CMUX_SURFACE_ID?.trim() || undefined;
 
@@ -185,8 +192,8 @@ export class CmuxAdapter {
     if (result.exitCode !== 0) {
       return {
         available: false,
-        workspaceID: envWorkspace,
-        callerSurfaceID: envSurface,
+        workspaceID: overrideWorkspace ?? envWorkspace,
+        callerSurfaceID: overrideSurface ?? envSurface,
         note: `cmux unavailable: ${result.stderr.trim() || `exit ${result.exitCode}`}`,
       };
     }
@@ -195,9 +202,21 @@ export class CmuxAdapter {
     const caller = payload?.caller;
     const focused = payload?.focused;
 
-    const workspaceID = envWorkspace ?? caller?.workspace_ref ?? focused?.workspace_ref;
-    const callerSurfaceID = envSurface ?? caller?.surface_ref ?? focused?.surface_ref;
-    const usedFocusedFallback = !envWorkspace && !caller?.workspace_ref && Boolean(focused?.workspace_ref);
+    let workspaceID: string | undefined;
+    let callerSurfaceID: string | undefined;
+    let usedFocusedFallback = false;
+
+    if (overrideWorkspace) {
+      workspaceID = overrideWorkspace;
+      callerSurfaceID =
+        overrideSurface ??
+        (focused?.workspace_ref === overrideWorkspace ? focused.surface_ref : undefined);
+    } else {
+      workspaceID = envWorkspace ?? caller?.workspace_ref ?? focused?.workspace_ref;
+      callerSurfaceID =
+        overrideSurface ?? envSurface ?? caller?.surface_ref ?? focused?.surface_ref;
+      usedFocusedFallback = !envWorkspace && !caller?.workspace_ref && Boolean(focused?.workspace_ref);
+    }
 
     if (!workspaceID) {
       return {
@@ -217,10 +236,19 @@ export class CmuxAdapter {
   }
 
   async ensureHelperPane(options: EnsureHelperPaneOptions): Promise<CmuxBinding> {
-    const base =
-      options.existing?.available && options.existing.workspaceID
-        ? options.existing
-        : await this.identify();
+    const requestedWorkspaceID = options.workspaceID?.trim() || undefined;
+    const requestedCallerSurfaceID = options.callerSurfaceID?.trim() || undefined;
+    const canReuseExisting =
+      Boolean(options.existing?.available && options.existing.workspaceID) &&
+      (!requestedWorkspaceID || options.existing!.workspaceID === requestedWorkspaceID);
+
+    const base = canReuseExisting
+      ? options.existing!
+      : await this.identify(
+          requestedWorkspaceID || requestedCallerSurfaceID
+            ? { workspaceID: requestedWorkspaceID, callerSurfaceID: requestedCallerSurfaceID }
+            : undefined,
+        );
 
     if (!base.available || !base.workspaceID) {
       return base;
@@ -231,7 +259,7 @@ export class CmuxAdapter {
     const panes = parseJsonSafely<CmuxListPanesPayload>(panesRes.stdout)?.panes ?? [];
 
     // 1. Reuse tracked helper surface if it still exists in this workspace.
-    if (options.existing?.helperSurfaceID) {
+    if (canReuseExisting && options.existing?.helperSurfaceID) {
       const stillAlive = panes.some(
         (pane) =>
           pane.surface_refs?.includes(options.existing!.helperSurfaceID!) ||

@@ -215,6 +215,8 @@ export class TrainingProtocolEngine {
     readonly sessionID: string;
     readonly task?: string;
     readonly editor?: EditorKind;
+    readonly cmuxWorkspaceID?: string;
+    readonly cmuxSurfaceID?: string;
   }): Promise<TrainingSessionState> {
     const existing = this.sessions.get(input.sessionID);
     const editorKind: EditorKind = input.editor ?? existing?.state.editor ?? "neovim";
@@ -239,6 +241,8 @@ export class TrainingProtocolEngine {
       cwd: this.workspaceRoot,
       initialCommand: `printf '\\n# Training Wheels Protocol ready (${editorKind}) — waiting for Cell 1...\\n'`,
       existing: reuseActiveSession ? existing?.state.cmux : undefined,
+      workspaceID: input.cmuxWorkspaceID,
+      callerSurfaceID: input.cmuxSurfaceID,
     });
 
     const initialState: TrainingSessionState = {

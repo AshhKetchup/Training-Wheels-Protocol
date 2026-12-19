@@ -257,8 +257,16 @@ export default Plugin.define({
             return;
           }
           case "start": {
+            const cmuxWorkspaceID = process.env.CMUX_WORKSPACE_ID?.trim() || undefined;
+            const cmuxSurfaceID = process.env.CMUX_SURFACE_ID?.trim() || undefined;
             const res = (await rpc.start(
-              { sessionID, task: parsed.task, editor: parsed.editor },
+              {
+                sessionID,
+                task: parsed.task,
+                editor: parsed.editor,
+                ...(cmuxWorkspaceID ? { cmuxWorkspaceID } : {}),
+                ...(cmuxSurfaceID ? { cmuxSurfaceID } : {}),
+              },
               { location },
             )) as RpcStateOutput;
             setSessionState(sessionID, res.state);

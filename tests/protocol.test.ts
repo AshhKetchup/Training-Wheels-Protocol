@@ -416,4 +416,84 @@ describe("TrainingProtocolEngine", () => {
       await shellEngine.dispose();
     }
   });
+
+  test("startSession forwards TUI cmuxWorkspaceID and cmuxSurfaceID to bind to the live TUI workspace", async () => {
+    const cmuxCalls: Array<readonly string[]> = [];
+    const sharedServerCmux = new CmuxAdapter({
+      env: {
+        CMUX_WORKSPACE_ID: "STALE-DAEMON-WS",
+        CMUX_SURFACE_ID: "STALE-DAEMON-SURF",
+      },
+      runner: async (_bin, args) => {
+        cmuxCalls.push([...args]);
+        if (args[0] === "identify") {
+          return {
+            stdout: JSON.stringify({
+              caller: { workspace_ref: "STALE-DAEMON-WS", surface_ref: "STALE-DAEMON-SURF" },
+              focused: { workspace_ref: "LIVE-TUI-WS", surface_ref: "LIVE-TUI-SURF" },
+            }),
+            stderr: "",
+            exitCode: 0,
+          };
+        }
+        if (args[0] === "list-panes") {
+          return {
+            stdout: JSON.stringify({
+              panes: [
+                {
+                  ref: "pane:1",
+                  focused: true,
+                  pixel_frame: { x: 0 },
+                  surface_refs: ["LIVE-TUI-SURF"],
+                },
+              ],
+            }),
+            stderr: "",
+            exitCode: 0,
+          };
+        }
+        if (args[0] === "new-pane") {
+          return {
+            stdout: JSON.stringify({ pane_ref: "pane:2", surface_ref: "surface:22" }),
+            stderr: "",
+            exitCode: 0,
+          };
+        }
+        return { stdout: "OK", stderr: "", exitCode: 0 };
+      },
+    });
+
+    const tuiEngine = new TrainingProtocolEngine({
+      workspaceRoot: tmpDir,
+      cmux: sharedServerCmux,
+      createEditor: ({ workspaceRoot }) => new MemoryEditorAdapter(workspaceRoot),
+    });
+
+    try {
+      const state = await tuiEngine.startSession({
+        sessionID: "ses_tui_ws",
+        task: "Target live TUI workspace",
+        cmuxWorkspaceID: "LIVE-TUI-WS",
+        cmuxSurfaceID: "LIVE-TUI-SURF",
+      });
+
+      expect(state.cmux).toEqual({
+        available: true,
+        workspaceID: "LIVE-TUI-WS",
+        callerSurfaceID: "LIVE-TUI-SURF",
+        helperPaneID: "pane:2",
+        helperSurfaceID: "surface:22",
+      });
+
+      const listPanesCall = cmuxCalls.find((c) => c[0] === "list-panes")!;
+      expect(listPanesCall).toContain("LIVE-TUI-WS");
+      expect(listPanesCall).not.toContain("STALE-DAEMON-WS");
+
+      const newPaneCall = cmuxCalls.find((c) => c[0] === "new-pane")!;
+      expect(newPaneCall).toContain("LIVE-TUI-WS");
+      expect(newPaneCall).not.toContain("STALE-DAEMON-WS");
+    } finally {
+      await tuiEngine.dispose();
+    }
+  });
 });
