@@ -42,6 +42,10 @@ class MemoryEditorAdapter implements EditorAdapter {
     return !this.closed;
   }
 
+  async waitUntilConnected(): Promise<boolean> {
+    return !this.closed;
+  }
+
   async openFile(relativePath: string, line?: number): Promise<void> {
     this.opened.push({ path: relativePath, line });
   }
@@ -68,6 +72,10 @@ class MemoryEditorAdapter implements EditorAdapter {
     await fs.writeFile(abs, content, "utf8");
     this.liveBuffers.set(relativePath, content);
   }
+
+  async clearHighlights(): Promise<void> {}
+
+  async announce(): Promise<void> {}
 
   async revertFile(snapshot: FileSnapshot): Promise<void> {
     const abs = path.join(this.root, snapshot.path);

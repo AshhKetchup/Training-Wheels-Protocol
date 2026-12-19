@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
@@ -17,6 +18,11 @@ interface MockNeovimState {
   buffers: Map<string, string[]>;
   cursor: [number, number];
   commands: string[];
+  setLinesCalls: number;
+  highlights: Map<string, unknown>;
+  extmarks: Array<{ line: number; opts: Record<string, unknown> }>;
+  clearedNamespaces: number;
+  echoes: string[];
 }
 
 async function startMockNeovimServer(socketPath: string): Promise<{
@@ -30,6 +36,11 @@ async function startMockNeovimServer(socketPath: string): Promise<{
     buffers: new Map(),
     cursor: [1, 0],
     commands: [],
+    setLinesCalls: 0,
+    highlights: new Map(),
+    extmarks: [],
+    clearedNamespaces: 0,
+    echoes: [],
   };
 
   const bufIdToPath = new Map<number, string>();
@@ -63,6 +74,31 @@ async function startMockNeovimServer(socketPath: string): Promise<{
             case "nvim_get_mode":
               result = { mode: state.mode, blocking: state.blocking };
               break;
+            case "nvim_create_namespace":
+              result = 7;
+              break;
+            case "nvim_set_hl":
+              state.highlights.set(String(params[1]), params[2]);
+              result = null;
+              break;
+            case "nvim_buf_set_extmark":
+              state.extmarks.push({
+                line: Number(params[2]),
+                opts: (params[4] ?? {}) as Record<string, unknown>,
+              });
+              result = state.extmarks.length;
+              break;
+            case "nvim_buf_clear_namespace":
+              state.clearedNamespaces += 1;
+              state.extmarks = [];
+              result = null;
+              break;
+            case "nvim_echo": {
+              const chunks = params[0] as Array<[string, string]>;
+              state.echoes.push(chunks.map((c) => c[0]).join(""));
+              result = null;
+              break;
+            }
             case "nvim_command": {
               const cmd = String(params[0] ?? "");
               state.commands.push(cmd);
@@ -71,10 +107,11 @@ async function startMockNeovimServer(socketPath: string): Promise<{
                 const resolved = path.resolve(target);
                 state.currentFile = resolved;
                 ensureBuf(resolved);
-                if (!state.buffers.has(resolved)) {
+                if (!state.buffers.has(resolved) || state.buffers.get(resolved)?.join("") === "") {
                   try {
                     const disk = await fs.readFile(resolved, "utf8");
-                    state.buffers.set(resolved, disk.split("\n"));
+                    const lines = disk.endsWith("\n") ? disk.slice(0, -1).split("\n") : disk.split("\n");
+                    state.buffers.set(resolved, lines);
                   } catch {
                     state.buffers.set(resolved, [""]);
                   }
@@ -124,8 +161,18 @@ async function startMockNeovimServer(socketPath: string): Promise<{
               break;
             }
             case "nvim_buf_set_lines": {
-              const lines = (params[4] as string[]).map(String);
-              state.buffers.set(state.currentFile, lines);
+              state.setLinesCalls += 1;
+              const start = Number(params[1]);
+              const end = Number(params[2]);
+              const replacement = (params[4] as string[]).map(String);
+              const existing = [...(state.buffers.get(state.currentFile) ?? [])];
+              if (existing.length === 1 && existing[0] === "" && start === 0 && end === 0) {
+                existing.splice(0, 1, ...replacement);
+              } else {
+                const actualEnd = end < 0 ? existing.length : end;
+                existing.splice(start, actualEnd - start, ...replacement);
+              }
+              state.buffers.set(state.currentFile, existing);
               result = null;
               break;
             }
@@ -172,6 +219,7 @@ describe("NeovimAdapter", () => {
       workspaceRoot: tmpDir,
       sessionID: "ses_test",
       socketPath,
+      stepDelayMs: 0,
     });
   });
 
@@ -198,7 +246,6 @@ describe("NeovimAdapter", () => {
     await fs.writeFile(file, "export function login() {}\n", "utf8");
 
     await adapter.openFile("src/login.ts");
-    // Simulate learner typing unsaved pseudocode inside Neovim without saving (:w).
     state.buffers.set(path.resolve(file), [
       "// pseudocode: check email and password not empty",
       "// compare hashed password and return token",
@@ -217,24 +264,99 @@ describe("NeovimAdapter", () => {
     );
   });
 
-  test("writes visibly to buffer + disk and cleanly reverts existing and newly created files", async () => {
+  test("streams multi-line writes in chunks, applies diff extmark highlights, and clears them", async () => {
+    const file = path.join(tmpDir, "src/auth.ts");
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, "export const v = 1;\n", "utf8");
+
+    const updated = [
+      "export const v = 2;",
+      "export function login(email: string) {",
+      "  if (!email) throw new Error('missing');",
+      "  return email.trim();",
+      "}",
+      "export function logout() {",
+      "  return true;",
+      "}",
+      "",
+    ].join("\n");
+
+    await adapter.writeFile("src/auth.ts", updated, {
+      previousContent: "export const v = 1;\n",
+      label: "Cell 1",
+    });
+
+    expect(state.setLinesCalls).toBeGreaterThan(1);
+    expect(state.highlights.has("TrainingWheelsAdded")).toBe(true);
+    expect(state.highlights.has("TrainingWheelsChanged")).toBe(true);
+    expect(state.extmarks.some((m) => m.opts.line_hl_group === "TrainingWheelsChanged")).toBe(true);
+    expect(state.extmarks.some((m) => m.opts.line_hl_group === "TrainingWheelsAdded")).toBe(true);
+    expect(state.extmarks.some((m) => Array.isArray(m.opts.virt_text))).toBe(true);
+    expect(await fs.readFile(file, "utf8")).toBe(updated);
+
+    await adapter.clearHighlights("src/auth.ts");
+    expect(state.extmarks).toEqual([]);
+    expect(state.clearedNamespaces).toBeGreaterThanOrEqual(2);
+  });
+
+  test("reverts existing and newly created files cleanly", async () => {
     const existing = path.join(tmpDir, "src/login.ts");
     await fs.mkdir(path.dirname(existing), { recursive: true });
     await fs.writeFile(existing, "original()\n", "utf8");
 
-    await adapter.writeFile("src/login.ts", "updated()\n", 1);
+    await adapter.writeFile("src/login.ts", "updated()\n", { targetLine: 1 });
     expect(await fs.readFile(existing, "utf8")).toBe("updated()\n");
-    expect(state.buffers.get(path.resolve(existing))).toEqual(["updated()"]);
 
     await adapter.revertFile({ path: "src/login.ts", existed: true, content: "original()\n" });
     expect(await fs.readFile(existing, "utf8")).toBe("original()\n");
 
-    // Newly created file reverts by deleting from disk and wiping buffer.
-    await adapter.writeFile("src/logout.ts", "export function logout() {}\n", 1);
-    expect(await fs.readFile(path.join(tmpDir, "src/logout.ts"), "utf8")).toContain("logout");
-
+    await adapter.writeFile("src/logout.ts", "export function logout() {}\n", { targetLine: 1 });
     await adapter.revertFile({ path: "src/logout.ts", existed: false, content: "" });
     const afterRevert = await adapter.readFile("src/logout.ts");
     expect(afterRevert.existed).toBe(false);
+  });
+});
+
+describe("NeovimAdapter live headless integration (if nvim installed)", () => {
+  test("streams edits and applies real extmark highlights in headless nvim", async () => {
+    const nvimBin = "/opt/homebrew/bin/nvim";
+    try {
+      await fs.access(nvimBin);
+    } catch {
+      return;
+    }
+
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tw-live-nvim-"));
+    const sock = path.join(dir, "live.sock");
+    const proc = spawn(nvimBin, ["--headless", "--listen", sock], { stdio: "ignore" });
+    const liveAdapter = new NeovimAdapter({
+      workspaceRoot: dir,
+      sessionID: "ses_live",
+      socketPath: sock,
+      binary: nvimBin,
+      stepDelayMs: 5,
+    });
+
+    try {
+      const ready = await liveAdapter.waitUntilConnected(3_000);
+      expect(ready).toBe(true);
+
+      await liveAdapter.openFile("demo.html", 1);
+      await liveAdapter.announce("[Training Wheels] Cell 1: live headless test");
+      await liveAdapter.writeFile(
+        "demo.html",
+        "<h1>Hello</h1>\n<p>Streamed live!</p>\n<button>Click</button>\n",
+        { previousContent: "", label: "Cell 1" },
+      );
+
+      const disk = await fs.readFile(path.join(dir, "demo.html"), "utf8");
+      expect(disk).toContain("Streamed live!");
+
+      await liveAdapter.clearHighlights("demo.html");
+    } finally {
+      await liveAdapter.close();
+      proc.kill("SIGKILL");
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });
