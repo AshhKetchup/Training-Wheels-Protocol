@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenCode Training Wheels — Interactive Notebook Learning Mode</title>
+    <meta
+      name="description"
+      content="An OpenCode V2 plugin that turns feature development into a visible, cell-by-cell coding notebook inside cmux and Neovim."
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top">
+          <span class="brand-badge">TWP</span>
+          <span>OpenCode Training Wheels</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary">
+          <a href="#workflow">Workflow</a>
+          <a href="#demo">Interactive Demo</a>
+          <a href="#install">Install</a>
+          <a href="#commands">Commands</a>
+          <a href="#architecture">Architecture</a>
+          <a
+            class="nav-cta"
+            href="https://github.com/AshhKetchup/Training-Wheels-Protocol"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">OpenCode V2 Plugin · cmux + Neovim</p>
+            <h1>Ship real features without losing your understanding.</h1>
+            <p class="lead">
+              <strong>Training Wheels Protocol</strong> turns your coding agent into a
+              step-by-step interactive notebook. OpenCode plans small cells on the left while
+              every file open, edit, review, and rollback happens visibly in your right-side
+              Neovim pane.
+            </p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="#install">Get Started</a>
+              <a class="btn btn-secondary" href="#demo">Try the Cell Loop</a>
+            </div>
+          </div>
+
+          <div class="split-preview" aria-label="Split pane layout preview">
+            <div class="pane pane-left">
+              <div class="pane-title">Left Pane · OpenCode Session</div>
+              <p class="pane-meta">TRAINING WHEELS PROTOCOL · [AGENT DRIVING]</p>
+              <ul class="cell-list">
+                <li class="cell-item done">1. [x] Write login function (src/auth.ts)</li>
+                <li class="cell-item active">▸ 2. [?] Add login route (src/routes.ts)</li>
+                <li class="cell-item">3. [ ] Write logout function (src/auth.ts)</li>
+                <li class="cell-item">4. [ ] Add logout route (src/routes.ts)</li>
+              </ul>
+              <div class="pane-buttons">
+                <span>[1] Try it yourself</span>
+                <span>[2] Let agent do this</span>
+              </div>
+            </div>
+            <div class="pane pane-right">
+              <div class="pane-title">Right Pane · cmux + Neovim</div>
+              <pre><code>// src/routes.ts (live Neovim buffer)
+export function registerRoutes(app) {
+  // Learner pseudocode or real code:
+  // POST /login -> validate body -> call login()
+  // return 200 + token or 401 on failure
+}</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="workflow" class="section">
+        <div class="container">
+          <h2>The Notebook Cell Loop</h2>
+          <p class="section-intro">
+            Instead of generating an entire feature in one opaque sweep, every task is divided
+            into inspectable, rollback-safe cells with three explicit file states.
+          </p>
+
+          <div class="card-grid">
+            <article class="card">
+              <span class="step-num">01</span>
+              <h3>Open &amp; Snapshot (State A)</h3>
+              <p>
+                The agent opens the exact target file in your right-side Neovim pane, jumps to
+                the relevant line, snapshots the clean pre-cell state, and pauses.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="step-num">02</span>
+              <h3>Try Yourself or Watch (State B)</h3>
+              <p>
+                Choose <code>[1] Try it yourself</code> to write working code, partial code, or
+                pseudocode directly in Neovim—or <code>[2] Let agent do this</code> to watch the
+                agent implement it with clear reasoning.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="step-num">03</span>
+              <h3>Review &amp; Update (State C)</h3>
+              <p>
+                Press <code>[r] Review and update the code</code>. The plugin reads your live
+                Neovim buffer (even unsaved), saves your attempt in history, explains what worked
+                and what was missing, and writes the clean code visibly.
+              </p>
+            </article>
+
+            <article class="card">
+              <span class="step-num">04</span>
+              <h3>Accept or Roll Back</h3>
+              <p>
+                Choose <code>[a] Accept</code> to advance to the next cell, or
+                <code>[x] Reject</code> to cleanly roll every file in the cell back to State A
+                while preserving your attempt history and feedback.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="demo" class="section section-alt">
+        <div class="container">
+          <h2>Interactive Cell Simulator</h2>
+          <p class="section-intro">
+            Click through the stages of a single cell to see how control ownership and State A /
+            B / C snapshots stay synchronized between OpenCode and Neovim.
+          </p>
+
+          <div class="demo-shell" data-demo>
+            <div class="demo-controls" role="tablist" aria-label="Cell stages">
+              <button type="button" class="demo-tab is-active" data-demo-stage="open" role="tab" aria-selected="true">
+                1. Open (State A)
+              </button>
+              <button type="button" class="demo-tab" data-demo-stage="attempt" role="tab" aria-selected="false">
+                2. Try Yourself (State B)
+              </button>
+              <button type="button" class="demo-tab" data-demo-stage="review" role="tab" aria-selected="false">
+                3. Review &amp; Write (State C)
+              </button>
+              <button type="button" class="demo-tab" data-demo-stage="reject" role="tab" aria-selected="false">
+                4. Reject → Rollback
+              </button>
+            </div>
+
+            <div class="demo-panels">
+              <div class="demo-left">
+                <div class="demo-badge" data-demo-driver>DRIVER: AGENT (WAITING)</div>
+                <h3 data-demo-title>Cell 1: Write login function</h3>
+                <p data-demo-explanation>
+                  Target file opened at line 1 and clean pre-cell snapshot (State A) recorded.
+                  Direct edit/write/patch tools are gated until you choose how to proceed.
+                </p>
+                <p class="demo-actions-line" data-demo-actions>
+                  Available actions: [1] Try it yourself · [2] Let agent do this
+                </p>
+              </div>
+              <div class="demo-right">
+                <div class="demo-file-label" data-demo-file>src/auth.ts — State A (clean)</div>
+                <pre><code data-demo-code>// Clean file before Cell 1 starts
+export interface Credentials {
+  email: string;
+  password: string;
+}</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="install" class="section">
+        <div class="container">
+          <h2>Installation &amp; Setup</h2>
+          <div class="install-grid">
+            <div>
+              <h3>1. Prerequisites</h3>
+              <ul class="plain-list">
+                <li>OpenCode V2 (<code>&gt;= 2.2.7</code>)</li>
+                <li><code>cmux</code> running for split terminal panes</li>
+                <li>Neovim (<code>brew install neovim</code> on macOS)</li>
+              </ul>
+
+              <h3>2. Start a Training Session</h3>
+              <div class="code-card">
+                <div class="code-header">
+                  <span>OpenCode TUI (inside cmux)</span>
+                  <button type="button" class="copy-btn" data-copy-target="start-cmd">Copy</button>
+                </div>
+                <pre><code id="start-cmd">/training-wheels-protocol implement auth login and logout</code></pre>
+              </div>
+            </div>
+
+            <div>
+              <h3>3. Register in <code>opencode.jsonc</code></h3>
+              <div class="code-card">
+                <div class="code-header">
+                  <span>~/.config/opencode/opencode.jsonc</span>
+                  <button type="button" class="copy-btn" data-copy-target="config-snippet">Copy</button>
+                </div>
+                <pre><code id="config-snippet">{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    "/path/to/opencode-training-wheels"
+  ]
+}</code></pre>
+              </div>
+              <p class="hint">
+                OpenCode watches <code>opencode.jsonc</code> and hot-reloads the plugin
+                automatically (or run <code>/reload</code>).
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="commands" class="section section-alt">
+        <div class="container">
+          <h2>Subcommands &amp; Panel Shortcuts</h2>
+          <div class="tables-grid">
+            <div>
+              <h3>Slash Commands</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Command</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>/training-wheels-protocol &lt;task&gt;</code></td>
+                    <td>Start protocol &amp; open right-side editor pane (alias: <code>/twp</code>)</td>
+                  </tr>
+                  <tr>
+                    <td><code>/twp --editor nvim &lt;task&gt;</code></td>
+                    <td>Explicitly select editor (<code>neovim</code> or <code>helix</code>)</td>
+                  </tr>
+                  <tr>
+                    <td><code>/twp panel</code></td>
+                    <td>Open or focus the notebook review panel</td>
+                  </tr>
+                  <tr>
+                    <td><code>/twp status</code></td>
+                    <td>Display current cell progress and control owner</td>
+                  </tr>
+                  <tr>
+                    <td><code>/twp take-control</code></td>
+                    <td>Pause agent writes and drive the right-side editor</td>
+                  </tr>
+                  <tr>
+                    <td><code>/twp give-back [note]</code></td>
+                    <td>Resync live Neovim buffer and return control to agent</td>
+                  </tr>
+                  <tr>
+                    <td><code>/twp stop</code></td>
+                    <td>Exit Training Wheels mode and re-enable normal tools</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <h3>Review Panel Shortcuts</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Key</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>1</code></td><td>Try it yourself (switch to human control)</td></tr>
+                  <tr><td><code>2</code></td><td>Let agent do this</td></tr>
+                  <tr><td><code>r</code></td><td>Review and update the code</td></tr>
+                  <tr><td><code>a</code></td><td>Accept cell &amp; move to next cell</td></tr>
+                  <tr><td><code>x</code></td><td>Reject cell &amp; roll back to State A</td></tr>
+                  <tr><td><code>t</code> / <code>g</code></td><td>Take control / Give control back</td></tr>
+                  <tr><td><code>Enter</code></td><td>Open interactive action menu</td></tr>
+                  <tr><td><code>f</code> / <code>q</code> / <code>s</code></td><td>Fullscreen / Close panel / Stop protocol</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="architecture" class="section">
+        <div class="container">
+          <h2>Plugin Architecture</h2>
+          <p class="section-intro">
+            Built as a single OpenCode V2 package exporting server, TUI, and RPC entrypoints with
+            clean separation between terminal host control and editor control.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Module</th>
+                <th>Responsibility</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>src/index.ts</code></td>
+                <td>Server plugin entrypoint, RPC registration, and <code>execute.before</code> write-gate hooks.</td>
+              </tr>
+              <tr>
+                <td><code>src/tui.tsx</code> &amp; <code>src/ui/review-panel.tsx</code></td>
+                <td>TUI slash command, live RPC event sync, footer status badge, and SolidJS review panel.</td>
+              </tr>
+              <tr>
+                <td><code>src/rpc.ts</code></td>
+                <td>Shared JSON-Schema RPC contract (<code>training-wheels</code>) connecting TUI and server.</td>
+              </tr>
+              <tr>
+                <td><code>src/server/protocol.ts</code></td>
+                <td>Notebook cell state machine, State A/B/C snapshots, rollback, and control handoff.</td>
+              </tr>
+              <tr>
+                <td><code>src/server/tools.ts</code></td>
+                <td>Model tools: <code>training_plan_cells</code>, <code>training_open_cell</code>, <code>training_write_cell_code</code>, <code>training_run_visible_command</code>, <code>training_get_state</code>.</td>
+              </tr>
+              <tr>
+                <td><code>src/server/adapters/cmux.ts</code></td>
+                <td>Caller-scoped, non-focus-stealing right-pane lifecycle and sidebar status updates.</td>
+              </tr>
+              <tr>
+                <td><code>src/server/adapters/neovim.ts</code> &amp; <code>msgpack.ts</code></td>
+                <td>Zero-dependency MessagePack-RPC client for live buffer reading, mode safety, and visible edits.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p>OpenCode Training Wheels · Learn while shipping real features.</p>
+        <a
+          href="https://github.com/AshhKetchup/Training-Wheels-Protocol"
+          target="_blank"
+          rel="noreferrer"
+        >
+          View Source on GitHub
+        </a>
+      </div>
+    </footer>
+  </body>
+</html>
