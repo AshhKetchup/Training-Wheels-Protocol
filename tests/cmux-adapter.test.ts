@@ -207,4 +207,32 @@ describe("CmuxAdapter", () => {
       "60",
     ]);
   });
+
+  test("types commands incrementally into the right pane followed by enter when paced", async () => {
+    const { runner, calls } = createFakeRunner(() => ({ stdout: "OK" }));
+    const adapter = new CmuxAdapter({ runner, env: {} });
+    const binding = {
+      available: true,
+      workspaceID: "workspace:1",
+      helperSurfaceID: "surface:20",
+    };
+
+    const ok = await adapter.typeCommand(binding, "nvim docs/index.html", {
+      charDelayMs: 1,
+      chunkSize: 8,
+    });
+
+    expect(ok).toBe(true);
+    const sentPieces = calls.filter((c) => c[0] === "send").map((c) => c[5]);
+    expect(sentPieces.join("")).toBe("nvim docs/index.html");
+    expect(sentPieces.length).toBe(3);
+    expect(calls[calls.length - 1]).toEqual([
+      "send-key",
+      "--workspace",
+      "workspace:1",
+      "--surface",
+      "surface:20",
+      "enter",
+    ]);
+  });
 });

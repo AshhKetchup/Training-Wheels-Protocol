@@ -309,8 +309,36 @@ export class CmuxAdapter {
     return result.exitCode === 0;
   }
 
-  async runCommand(binding: CmuxBinding, command: string): Promise<RunVisibleCommandResult> {
-    const sent = await this.sendText(binding, `${command}\n`);
+  async typeCommand(
+    binding: CmuxBinding,
+    command: string,
+    options: { readonly charDelayMs?: number; readonly chunkSize?: number } = {},
+  ): Promise<boolean> {
+    if (!binding.available || !binding.workspaceID || !binding.helperSurfaceID) return false;
+    const delayMs = options.charDelayMs ?? 18;
+    const chunkSize = Math.max(1, options.chunkSize ?? 4);
+
+    if (delayMs <= 0) {
+      return this.sendText(binding, `${command}\n`);
+    }
+
+    for (let i = 0; i < command.length; i += chunkSize) {
+      const piece = command.slice(i, i + chunkSize);
+      const ok = await this.sendText(binding, piece);
+      if (!ok) return false;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    return this.sendKey(binding, "enter");
+  }
+
+  async runCommand(
+    binding: CmuxBinding,
+    command: string,
+    options: { readonly charDelayMs?: number } = {},
+  ): Promise<RunVisibleCommandResult> {
+    const sent = await this.typeCommand(binding, command, {
+      charDelayMs: options.charDelayMs ?? 0,
+    });
     if (!sent) {
       return { command, screenTail: "", sent: false };
     }
