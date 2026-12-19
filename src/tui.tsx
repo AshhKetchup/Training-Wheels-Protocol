@@ -10,6 +10,7 @@ import {
   type RpcStateOutput,
 } from "./rpc.js";
 import {
+  formatRpcError,
   getCurrentCell,
   parseProtocolArgs,
   type TrainingSessionState,
@@ -20,6 +21,8 @@ import {
   TrainingReviewPanel,
   type PanelActionItem,
 } from "./ui/review-panel.js";
+
+export { formatRpcError };
 
 interface TuiMemoryStore {
   sessions: Record<string, TrainingSessionState | null>;
@@ -184,20 +187,26 @@ export default Plugin.define({
             return;
           }
           case "stop": {
-            const res = (await rpc.stop({ sessionID }, { location })) as RpcNullableStateOutput;
-            setSessionState(sessionID, res.state);
-            context.ui.panel.close();
-            context.ui.toast.show({
-              title: "Training Wheels stopped",
-              message: "Returned to normal OpenCode mode.",
-              variant: "info",
-            });
+            let nextState: TrainingSessionState | null = null;
+            try {
+              const res = (await rpc.stop({ sessionID }, { location })) as RpcNullableStateOutput;
+              nextState = res.state;
+              context.ui.toast.show({
+                title: "Training Wheels stopped",
+                message: "Returned to normal OpenCode mode.",
+                variant: "info",
+              });
+            } finally {
+              setSessionState(sessionID, nextState);
+              context.ui.panel.close();
+            }
+            return;
           }
         }
       } catch (error) {
         context.ui.toast.show({
           title: "Training Wheels error",
-          message: String(error),
+          message: formatRpcError(error),
           variant: "error",
         });
       }
@@ -217,61 +226,69 @@ export default Plugin.define({
       const parsed = parseProtocolArgs(rawInput);
       const location = getLocation();
 
-      switch (parsed.action) {
-        case "panel": {
-          await refreshStatus(sessionID);
-          context.ui.panel.open(TRAINING_PANEL_NAME);
-          return;
-        }
-        case "status": {
-          const state = await refreshStatus(sessionID);
-          const msg = formatFooterStatus(state) || "Training Wheels Protocol is not active.";
-          context.ui.toast.show({ title: "Training Wheels", message: msg, variant: "info" });
-          return;
-        }
-        case "stop": {
-          await handleAction(sessionID, "stop");
-          return;
-        }
-        case "take_control": {
-          await handleAction(sessionID, "take_control");
-          return;
-        }
-        case "give_back": {
-          const res = (await rpc.give_control_back(
-            { sessionID, note: parsed.note },
-            { location },
-          )) as RpcGiveControlBackOutput;
-          setSessionState(sessionID, res.state);
-          await sendPromptToSession(sessionID, res.promptText);
-          return;
-        }
-        case "start": {
-          const res = (await rpc.start(
-            { sessionID, task: parsed.task, editor: parsed.editor },
-            { location },
-          )) as RpcStateOutput;
-          setSessionState(sessionID, res.state);
-          context.ui.panel.open(TRAINING_PANEL_NAME);
+      try {
+        switch (parsed.action) {
+          case "panel": {
+            await refreshStatus(sessionID);
+            context.ui.panel.open(TRAINING_PANEL_NAME);
+            return;
+          }
+          case "status": {
+            const state = await refreshStatus(sessionID);
+            const msg = formatFooterStatus(state) || "Training Wheels Protocol is not active.";
+            context.ui.toast.show({ title: "Training Wheels", message: msg, variant: "info" });
+            return;
+          }
+          case "stop": {
+            await handleAction(sessionID, "stop");
+            return;
+          }
+          case "take_control": {
+            await handleAction(sessionID, "take_control");
+            return;
+          }
+          case "give_back": {
+            const res = (await rpc.give_control_back(
+              { sessionID, note: parsed.note },
+              { location },
+            )) as RpcGiveControlBackOutput;
+            setSessionState(sessionID, res.state);
+            await sendPromptToSession(sessionID, res.promptText);
+            return;
+          }
+          case "start": {
+            const res = (await rpc.start(
+              { sessionID, task: parsed.task, editor: parsed.editor },
+              { location },
+            )) as RpcStateOutput;
+            setSessionState(sessionID, res.state);
+            context.ui.panel.open(TRAINING_PANEL_NAME);
 
-          context.ui.toast.show({
-            title: "Training Wheels active",
-            message: res.state.cmux.available
-              ? `Opened ${res.state.editor} in right pane (${res.state.cmux.helperSurfaceID ?? "ready"}).`
-              : `Started (${res.state.editor}); ${res.state.cmux.note ?? "cmux pane unavailable"}.`,
-            variant: res.state.cmux.available ? "success" : "warning",
-          });
+            context.ui.toast.show({
+              title: "Training Wheels active",
+              message: res.state.cmux.available
+                ? `Opened ${res.state.editor} in right pane (${res.state.cmux.helperSurfaceID ?? "ready"}).`
+                : `Started (${res.state.editor}); ${res.state.cmux.note ?? "cmux pane unavailable"}.`,
+              variant: res.state.cmux.available ? "success" : "warning",
+            });
 
-          if (parsed.task) {
-            await sendPromptToSession(
-              sessionID,
-              [
-                `Training Wheels Protocol is active for task: "${parsed.task}".`,
-                `Inspect the project files first, call training_plan_cells to divide this into small notebook cells, then call training_open_cell for cell 0 and wait for my choice.`,
-              ].join("\n"),
-            );
+            if (parsed.task) {
+              await sendPromptToSession(
+                sessionID,
+                [
+                  `Training Wheels Protocol is active for task: "${parsed.task}".`,
+                  `Inspect the project files first, call training_plan_cells to divide this into small notebook cells, then call training_open_cell for cell 0 and wait for my choice.`,
+                ].join("\n"),
+              );
+            }
           }
         }
+      } catch (error) {
+        context.ui.toast.show({
+          title: "Training Wheels error",
+          message: formatRpcError(error),
+          variant: "error",
+        });
       }
     };
 

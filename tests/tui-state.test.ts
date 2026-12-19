@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { TrainingSessionState } from "../src/shared/types.js";
+import { formatRpcError, type TrainingSessionState } from "../src/shared/types.js";
 import {
   formatCellStatusBadge,
   formatFooterStatus,
@@ -80,5 +80,40 @@ describe("review panel helpers", () => {
       "take_control",
       "stop",
     ]);
+  });
+});
+
+describe("formatRpcError", () => {
+  test("extracts messages from Error instances", () => {
+    expect(formatRpcError(new Error("Connection refused"))).toBe("Connection refused");
+
+    const typedError = Object.assign(new Error("Bad state"), { type: "rpc.invalid_state" });
+    expect(formatRpcError(typedError)).toBe("rpc.invalid_state: Bad state");
+  });
+
+  test("formats plain RPC error objects with type and message", () => {
+    expect(formatRpcError({ type: "rpc.internal", message: "boom" })).toBe("rpc.internal: boom");
+    expect(formatRpcError({ message: "only message" })).toBe("only message");
+  });
+
+  test("preserves plain string errors", () => {
+    expect(formatRpcError("something went wrong")).toBe("something went wrong");
+  });
+
+  test("serializes nested objects instead of returning [object Object]", () => {
+    const formatted = formatRpcError({
+      code: 500,
+      details: { field: "state.lastError", reason: "Expected JSON value" },
+    });
+    expect(formatted).not.toBe("[object Object]");
+    expect(formatted).toBe(
+      '{"code":500,"details":{"field":"state.lastError","reason":"Expected JSON value"}}',
+    );
+  });
+
+  test("handles circular objects safely without throwing", () => {
+    const circular: Record<string, unknown> = { name: "loop" };
+    circular.self = circular;
+    expect(typeof formatRpcError(circular)).toBe("string");
   });
 });

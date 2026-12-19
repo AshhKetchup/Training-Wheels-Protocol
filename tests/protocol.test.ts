@@ -2,10 +2,28 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { FileSnapshot } from "../src/shared/types.js";
+import type { FileSnapshot, TrainingSessionState } from "../src/shared/types.js";
 import { CmuxAdapter } from "../src/server/adapters/cmux.js";
 import type { EditorAdapter, EditorReadResult } from "../src/server/adapters/editor.js";
 import { TrainingProtocolEngine } from "../src/server/protocol.js";
+
+function findUndefinedOwnProperties(value: unknown, trail = "$"): string[] {
+  if (value === null || typeof value !== "object") return [];
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) => findUndefinedOwnProperties(item, `${trail}[${index}]`));
+  }
+  const paths: string[] = [];
+  for (const key of Object.keys(value)) {
+    const child = (value as Record<string, unknown>)[key];
+    const nextTrail = `${trail}.${key}`;
+    if (child === undefined) {
+      paths.push(nextTrail);
+    } else {
+      paths.push(...findUndefinedOwnProperties(child, nextTrail));
+    }
+  }
+  return paths;
+}
 
 class MemoryEditorAdapter implements EditorAdapter {
   readonly kind = "neovim" as const;
@@ -72,14 +90,14 @@ describe("TrainingProtocolEngine", () => {
   let tmpDir: string;
   let editor: MemoryEditorAdapter;
   let engine: TrainingProtocolEngine;
-  let emittedStates: number;
+  let emittedStates: TrainingSessionState[];
 
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "tw-proto-"));
     await fs.mkdir(path.join(tmpDir, "src"), { recursive: true });
     await fs.writeFile(path.join(tmpDir, "src/auth.ts"), "// initial auth\n", "utf8");
 
-    emittedStates = 0;
+    emittedStates = [];
     const cmux = new CmuxAdapter({
       runner: async () => ({ stdout: "", stderr: "no cmux in unit test", exitCode: 1 }),
       env: {},
@@ -93,8 +111,8 @@ describe("TrainingProtocolEngine", () => {
         return editor;
       },
       events: {
-        onStateChanged: () => {
-          emittedStates += 1;
+        onStateChanged: (state) => {
+          emittedStates.push(state);
         },
       },
     });
@@ -180,7 +198,45 @@ describe("TrainingProtocolEngine", () => {
     expect(accepted.state.currentCellIndex).toBe(1);
     expect(accepted.state.completed).toBe(false);
     expect(accepted.promptText).toContain('Cell 2 ("Add login route")');
-    expect(emittedStates).toBeGreaterThan(5);
+    expect(emittedStates.length).toBeGreaterThan(5);
+  });
+
+  test("never emits or stores own properties with undefined values across the full state lifecycle", async () => {
+    const started = await engine.startSession({ sessionID: "ses_json", task: "Validate JSON state" });
+    expect(findUndefinedOwnProperties(started)).toEqual([]);
+
+    const planned = await engine.planCells("ses_json", [
+      { title: "Step 1", goal: "Implement step 1", targetFile: "src/auth.ts" },
+    ]);
+    expect(findUndefinedOwnProperties(planned)).toEqual([]);
+    expect(Object.prototype.hasOwnProperty.call(planned, "lastError")).toBe(false);
+
+    const opened = await engine.openCell("ses_json", 0);
+    expect(findUndefinedOwnProperties(opened)).toEqual([]);
+
+    const chosen = await engine.chooseMode("ses_json", "agent");
+    expect(findUndefinedOwnProperties(chosen.state)).toEqual([]);
+
+    const written = await engine.writeCellCode("ses_json", {
+      files: [{ path: "src/auth.ts", content: "export const ok = true;\n" }],
+      explanation: "Initial implementation.",
+      reviewNotes: "Looks clean.",
+    });
+    expect(findUndefinedOwnProperties(written)).toEqual([]);
+
+    const rejected = await engine.decideCell("ses_json", "reject", "Use a function instead");
+    expect(findUndefinedOwnProperties(rejected.state)).toEqual([]);
+    expect(Object.prototype.hasOwnProperty.call(rejected.state.cells[0], "agentExplanation")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(rejected.state.cells[0], "reviewNotes")).toBe(false);
+
+    const stopped = await engine.stopSession("ses_json");
+    expect(stopped).not.toBeNull();
+    expect(findUndefinedOwnProperties(stopped)).toEqual([]);
+
+    expect(emittedStates.length).toBe(7);
+    for (const emitted of emittedStates) {
+      expect(findUndefinedOwnProperties(emitted)).toEqual([]);
+    }
   });
 
   test("supports mid-step takeControl and giveControlBack with live buffer resync", async () => {

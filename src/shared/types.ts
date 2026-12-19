@@ -163,3 +163,33 @@ export function getCurrentCell(state: TrainingSessionState | null | undefined): 
   if (state.currentCellIndex < 0 || state.currentCellIndex >= state.cells.length) return undefined;
   return state.cells[state.currentCellIndex];
 }
+
+export function formatRpcError(error: unknown): string {
+  if (error instanceof Error) {
+    const typed = (error as { type?: unknown }).type;
+    const message = error.message || error.name || "Unknown error";
+    return typeof typed === "string" && typed.trim() ? `${typed.trim()}: ${message}` : message;
+  }
+
+  if (typeof error === "string") {
+    return error;
+  }
+
+  if (error && typeof error === "object") {
+    const record = error as Record<string, unknown>;
+    const type = typeof record.type === "string" && record.type.trim() ? record.type.trim() : undefined;
+    const message =
+      typeof record.message === "string" && record.message.trim() ? record.message.trim() : undefined;
+    if (message) {
+      return type ? `${type}: ${message}` : message;
+    }
+    try {
+      const serialized = JSON.stringify(error);
+      if (serialized) return serialized;
+    } catch {
+      // Fall through to String(error) for circular structures.
+    }
+  }
+
+  return String(error);
+}

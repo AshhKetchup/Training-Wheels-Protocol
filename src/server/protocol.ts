@@ -68,6 +68,15 @@ function normalizePath(workspaceRoot: string, filePath: string): string {
   return path.relative(workspaceRoot, abs).split(path.sep).join("/");
 }
 
+export function sanitizeJsonState<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function omitLastError(state: TrainingSessionState): TrainingSessionState {
+  const { lastError: _lastError, ...rest } = state;
+  return rest;
+}
+
 function summarizeSnapshotDiff(
   before: readonly FileSnapshot[],
   after: readonly FileSnapshot[],
@@ -145,7 +154,7 @@ export class TrainingProtocolEngine {
     next: TrainingSessionState,
     activity?: { level: "info" | "warn" | "error"; message: string },
   ): Promise<TrainingSessionState> {
-    record.state = { ...next, updatedAt: this.now() };
+    record.state = sanitizeJsonState({ ...next, updatedAt: this.now() });
     await this.events.onStateChanged?.(record.state);
     if (activity) {
       await this.events.onActivity?.(record.state.sessionID, activity.level, activity.message);
@@ -238,7 +247,7 @@ export class TrainingProtocolEngine {
       currentCellIndex: -1,
       cells: [],
       cmux,
-      editorSocket: editor.socketPath,
+      ...(editor.socketPath ? { editorSocket: editor.socketPath } : {}),
       updatedAt: this.now(),
     };
 
@@ -292,13 +301,12 @@ export class TrainingProtocolEngine {
     }));
 
     const next: TrainingSessionState = {
-      ...record.state,
+      ...omitLastError(record.state),
       task: task?.trim() ? task.trim() : record.state.task,
       completed: false,
       control: "agent",
       currentCellIndex: 0,
       cells,
-      lastError: undefined,
     };
 
     return this.commitState(record, next, {
@@ -325,10 +333,9 @@ export class TrainingProtocolEngine {
 
     const next = this.replaceCell(
       {
-        ...record.state,
+        ...omitLastError(record.state),
         currentCellIndex: index,
         control: "agent",
-        lastError: undefined,
       },
       index,
       (c) => ({
@@ -359,7 +366,7 @@ export class TrainingProtocolEngine {
 
     if (mode === "human") {
       const next = this.replaceCell(
-        { ...record.state, control: "human", lastError: undefined },
+        { ...omitLastError(record.state), control: "human" },
         cell.index,
         (c) => ({ ...c, status: "human_attempt" }),
       );
@@ -371,7 +378,7 @@ export class TrainingProtocolEngine {
     }
 
     const next = this.replaceCell(
-      { ...record.state, control: "agent", lastError: undefined },
+      { ...omitLastError(record.state), control: "agent" },
       cell.index,
       (c) => ({ ...c, status: "agent_writing" }),
     );
@@ -438,7 +445,7 @@ export class TrainingProtocolEngine {
     };
 
     const next = this.replaceCell(
-      { ...record.state, control: "agent", lastError: undefined },
+      { ...omitLastError(record.state), control: "agent" },
       cell.index,
       (c) => ({
         ...c,
@@ -507,7 +514,7 @@ export class TrainingProtocolEngine {
     }
 
     const next = this.replaceCell(
-      { ...record.state, control: "agent", lastError: undefined },
+      { ...omitLastError(record.state), control: "agent" },
       cell.index,
       (c) => ({
         ...c,
@@ -547,11 +554,10 @@ export class TrainingProtocolEngine {
       const nextIndex = isLast ? cell.index : cell.index + 1;
       const next = this.replaceCell(
         {
-          ...record.state,
+          ...omitLastError(record.state),
           currentCellIndex: nextIndex,
           completed: isLast,
           control: "agent",
-          lastError: undefined,
         },
         cell.index,
         (c) => ({ ...c, status: "accepted" }),
@@ -582,20 +588,20 @@ export class TrainingProtocolEngine {
     const cleanedFeedback = feedback?.trim();
     const next = this.replaceCell(
       {
-        ...record.state,
+        ...omitLastError(record.state),
         control: "agent",
-        lastError: undefined,
       },
       cell.index,
-      (c) => ({
-        ...c,
-        status: "awaiting_choice",
-        agentExplanation: undefined,
-        reviewNotes: undefined,
-        feedbackHistory: cleanedFeedback
-          ? [...c.feedbackHistory, cleanedFeedback]
-          : c.feedbackHistory,
-      }),
+      (c) => {
+        const { agentExplanation: _agentExplanation, reviewNotes: _reviewNotes, ...restCell } = c;
+        return {
+          ...restCell,
+          status: "awaiting_choice",
+          feedbackHistory: cleanedFeedback
+            ? [...c.feedbackHistory, cleanedFeedback]
+            : c.feedbackHistory,
+        };
+      },
     );
 
     const committed = await this.commitState(record, next, {
@@ -622,9 +628,8 @@ export class TrainingProtocolEngine {
   async takeControl(sessionID: string): Promise<TrainingSessionState> {
     const record = this.requireRecord(sessionID);
     const next: TrainingSessionState = {
-      ...record.state,
+      ...omitLastError(record.state),
       control: "human",
-      lastError: undefined,
     };
     return this.commitState(record, next, {
       level: "info",
@@ -648,9 +653,8 @@ export class TrainingProtocolEngine {
     }
 
     const next: TrainingSessionState = {
-      ...record.state,
+      ...omitLastError(record.state),
       control: "agent",
-      lastError: undefined,
     };
 
     const committed = await this.commitState(record, next, {
