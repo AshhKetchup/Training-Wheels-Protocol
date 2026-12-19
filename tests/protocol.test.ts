@@ -4,7 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import type { FileSnapshot, TrainingSessionState } from "../src/shared/types.js";
 import { CmuxAdapter } from "../src/server/adapters/cmux.js";
-import type { EditorAdapter, EditorReadResult } from "../src/server/adapters/editor.js";
+import type {
+  EditorAdapter,
+  EditorReadResult,
+  WriteFileOptions,
+} from "../src/server/adapters/editor.js";
 import { TrainingProtocolEngine } from "../src/server/protocol.js";
 
 function findUndefinedOwnProperties(value: unknown, trail = "$"): string[] {
@@ -29,20 +33,27 @@ class MemoryEditorAdapter implements EditorAdapter {
   readonly kind = "neovim" as const;
   readonly socketPath = "/tmp/fake-nvim.sock";
   readonly opened: Array<{ path: string; line?: number }> = [];
+  readonly writeCalls: Array<{ path: string; content: string; options?: WriteFileOptions | number }> = [];
+  readonly clearedHighlights: Array<string | undefined> = [];
+  readonly announcements: string[] = [];
   readonly liveBuffers = new Map<string, string>();
+  connected = true;
   closed = false;
 
   constructor(private readonly root: string) {}
 
-  buildLaunchCommand(): string {
-    return "nvim --listen /tmp/fake-nvim.sock";
+  buildLaunchCommand(initialFile?: string): string {
+    return initialFile
+      ? `nvim --listen /tmp/fake-nvim.sock ${initialFile}`
+      : "nvim --listen /tmp/fake-nvim.sock";
   }
 
   async isConnected(): Promise<boolean> {
-    return !this.closed;
+    return !this.closed && this.connected;
   }
 
   async waitUntilConnected(): Promise<boolean> {
+    this.connected = true;
     return !this.closed;
   }
 
@@ -66,16 +77,25 @@ class MemoryEditorAdapter implements EditorAdapter {
     }
   }
 
-  async writeFile(relativePath: string, content: string): Promise<void> {
+  async writeFile(
+    relativePath: string,
+    content: string,
+    options?: WriteFileOptions | number,
+  ): Promise<void> {
+    this.writeCalls.push({ path: relativePath, content, options });
     const abs = path.join(this.root, relativePath);
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await fs.writeFile(abs, content, "utf8");
     this.liveBuffers.set(relativePath, content);
   }
 
-  async clearHighlights(): Promise<void> {}
+  async clearHighlights(relativePath?: string): Promise<void> {
+    this.clearedHighlights.push(relativePath);
+  }
 
-  async announce(): Promise<void> {}
+  async announce(message: string): Promise<void> {
+    this.announcements.push(message);
+  }
 
   async revertFile(snapshot: FileSnapshot): Promise<void> {
     const abs = path.join(this.root, snapshot.path);
@@ -265,5 +285,91 @@ describe("TrainingProtocolEngine", () => {
     expect(handback.promptText).toContain("I wrote logout myself");
     expect(handback.promptText).toContain("export function logout()");
     expect(engine.checkAgentWritePermission("ses_2").allowed).toBe(true);
+  });
+
+  test("starts right pane in shell, visibly types nvim command on openCell, streams edits with baseline, and clears highlights on accept", async () => {
+    const cmuxCalls: Array<readonly string[]> = [];
+    const liveCmux = new CmuxAdapter({
+      env: {},
+      runner: async (_bin, args) => {
+        cmuxCalls.push([...args]);
+        if (args[0] === "identify") {
+          return {
+            stdout: JSON.stringify({
+              caller: { workspace_ref: "workspace:1", surface_ref: "surface:1" },
+            }),
+            stderr: "",
+            exitCode: 0,
+          };
+        }
+        if (args[0] === "list-panes") {
+          return {
+            stdout: JSON.stringify({
+              panes: [{ ref: "pane:1", focused: true, pixel_frame: { x: 0 }, surface_refs: ["surface:1"] }],
+            }),
+            stderr: "",
+            exitCode: 0,
+          };
+        }
+        if (args[0] === "new-pane") {
+          return {
+            stdout: JSON.stringify({ pane_ref: "pane:2", surface_ref: "surface:2" }),
+            stderr: "",
+            exitCode: 0,
+          };
+        }
+        return { stdout: "OK", stderr: "", exitCode: 0 };
+      },
+    });
+
+    let liveEditor!: MemoryEditorAdapter;
+    const shellEngine = new TrainingProtocolEngine({
+      workspaceRoot: tmpDir,
+      cmux: liveCmux,
+      createEditor: ({ workspaceRoot }) => {
+        liveEditor = new MemoryEditorAdapter(workspaceRoot);
+        liveEditor.connected = false;
+        return liveEditor;
+      },
+    });
+
+    try {
+      await shellEngine.startSession({ sessionID: "ses_shell", task: "Build docs" });
+      const newPaneCall = cmuxCalls.find((c) => c[0] === "new-pane")!;
+      // Shell opens first, NOT blank nvim.
+      expect(newPaneCall.join(" ")).not.toContain("nvim --listen");
+      expect(newPaneCall.join(" ")).toContain("Training Wheels Protocol ready");
+
+      await shellEngine.planCells("ses_shell", [
+        { title: "Create page", goal: "Add index.html", targetFile: "web/index.html" },
+      ]);
+      await shellEngine.openCell("ses_shell", 0);
+
+      // Opening Cell 1 visibly types `mkdir -p web && nvim --listen ... web/index.html`.
+      const typedText = cmuxCalls
+        .filter((c) => c[0] === "send")
+        .map((c) => c[5])
+        .join("");
+      expect(typedText).toContain("mkdir -p web && nvim --listen /tmp/fake-nvim.sock web/index.html");
+      expect(liveEditor.connected).toBe(true);
+
+      await shellEngine.chooseMode("ses_shell", "agent");
+      await shellEngine.writeCellCode("ses_shell", {
+        files: [{ path: "web/index.html", content: "<h1>Hi</h1>\n" }],
+        explanation: "Created heading.",
+      });
+
+      const lastWrite = liveEditor.writeCalls[liveEditor.writeCalls.length - 1]!;
+      expect(lastWrite.options).toMatchObject({
+        previousContent: "",
+        label: "Cell 1",
+        stream: true,
+      });
+
+      await shellEngine.decideCell("ses_shell", "accept");
+      expect(liveEditor.clearedHighlights).toContain("web/index.html");
+    } finally {
+      await shellEngine.dispose();
+    }
   });
 });

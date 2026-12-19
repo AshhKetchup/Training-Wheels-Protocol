@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import type {
   AttemptRecord,
@@ -10,8 +11,8 @@ import type {
   TrainingCell,
   TrainingSessionState,
 } from "../shared/types.js";
-import { CmuxAdapter } from "./adapters/cmux.js";
-import type { EditorAdapter } from "./adapters/editor.js";
+import { CmuxAdapter, shellQuote } from "./adapters/cmux.js";
+import type { EditorAdapter, WriteFileOptions } from "./adapters/editor.js";
 import { HelixAdapter } from "./adapters/helix.js";
 import { NeovimAdapter } from "./adapters/neovim.js";
 
@@ -231,9 +232,11 @@ export class TrainingProtocolEngine {
             workspaceRoot: this.workspaceRoot,
           });
 
+    // Start the right-side pane in a normal interactive shell first so the learner
+    // watches every command (like `nvim --listen ... <file>`) get typed visibly.
     const cmux: CmuxBinding = await this.cmux.ensureHelperPane({
       cwd: this.workspaceRoot,
-      initialCommand: editor.buildLaunchCommand(),
+      initialCommand: `printf '\\n# Training Wheels Protocol ready (${editorKind}) — waiting for Cell 1...\\n'`,
       existing: existing?.state.cmux,
     });
 
@@ -329,7 +332,28 @@ export class TrainingProtocolEngine {
       preCellSnapshots.push(snap);
     }
 
+    // If the editor isn't running yet inside the right-side cmux shell, visibly type
+    // the shell command (e.g. `mkdir -p docs && nvim --listen ... docs/index.html`).
+    if (record.state.cmux.available && !(await record.editor.isConnected())) {
+      const parentRel = path.posix.dirname(cell.targetFile);
+      let needsMkdir = false;
+      if (parentRel && parentRel !== ".") {
+        try {
+          await fs.access(path.resolve(this.workspaceRoot, parentRel));
+        } catch {
+          needsMkdir = true;
+        }
+      }
+      const launchBase = record.editor.buildLaunchCommand(cell.targetFile);
+      const visibleCmd = needsMkdir ? `mkdir -p ${shellQuote(parentRel)} && ${launchBase}` : launchBase;
+      await this.cmux.typeCommand(record.state.cmux, visibleCmd);
+      await record.editor.waitUntilConnected(4_000);
+    }
+
     await record.editor.openFile(cell.targetFile, cell.targetLine);
+    await record.editor.announce(
+      `[Training Wheels] Cell ${index + 1}/${record.state.cells.length}: ${cell.title}`,
+    );
 
     const next = this.replaceCell(
       {
@@ -510,8 +534,18 @@ export class TrainingProtocolEngine {
 
     for (const file of input.files) {
       const rel = normalizePath(this.workspaceRoot, file.path);
-      await record.editor.writeFile(rel, file.content, file.line ?? input.targetLine);
+      const prevSnap = snapshots.find((s) => s.path === rel);
+      const writeOpts: WriteFileOptions = {
+        targetLine: file.line ?? input.targetLine,
+        previousContent: prevSnap?.existed ? prevSnap.content : "",
+        label: `Cell ${cell.index + 1}`,
+        stream: true,
+      };
+      await record.editor.writeFile(rel, file.content, writeOpts);
     }
+    await record.editor.announce(
+      `[Training Wheels] Cell ${cell.index + 1} updated — press [a] Accept or [x] Reject`,
+    );
 
     const next = this.replaceCell(
       { ...omitLastError(record.state), control: "agent" },
@@ -550,6 +584,11 @@ export class TrainingProtocolEngine {
     }
 
     if (decision === "accept") {
+      for (const snapshot of cell.preCellSnapshots) {
+        await record.editor.clearHighlights(snapshot.path);
+      }
+      await record.editor.announce(`[Training Wheels] Cell ${cell.index + 1} accepted`);
+
       const isLast = cell.index >= record.state.cells.length - 1;
       const nextIndex = isLast ? cell.index : cell.index + 1;
       const next = this.replaceCell(
@@ -580,10 +619,14 @@ export class TrainingProtocolEngine {
     // while keeping cell.attempts (State B history) intact for context.
     const rolledBackFiles: string[] = [];
     for (const snapshot of cell.preCellSnapshots) {
+      await record.editor.clearHighlights(snapshot.path);
       await record.editor.revertFile(snapshot);
       rolledBackFiles.push(snapshot.path);
     }
     await record.editor.openFile(cell.targetFile, cell.targetLine);
+    await record.editor.announce(
+      `[Training Wheels] Cell ${cell.index + 1} rolled back to pre-cell state`,
+    );
 
     const cleanedFeedback = feedback?.trim();
     const next = this.replaceCell(
@@ -685,7 +728,7 @@ export class TrainingProtocolEngine {
         "Cannot send shell commands to the right-side pane while the learner owns control.",
       );
     }
-    const res = await this.cmux.runCommand(record.state.cmux, command);
+    const res = await this.cmux.runCommand(record.state.cmux, command, { charDelayMs: 18 });
     await this.events.onActivity?.(
       sessionID,
       res.sent ? "info" : "warn",
