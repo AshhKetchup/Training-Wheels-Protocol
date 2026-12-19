@@ -30,22 +30,29 @@ function findUndefinedOwnProperties(value: unknown, trail = "$"): string[] {
 }
 
 class MemoryEditorAdapter implements EditorAdapter {
+  private static nextSocketSeq = 1;
   readonly kind = "neovim" as const;
-  readonly socketPath = "/tmp/fake-nvim.sock";
+  readonly socketPath: string;
   readonly opened: Array<{ path: string; line?: number }> = [];
   readonly writeCalls: Array<{ path: string; content: string; options?: WriteFileOptions | number }> = [];
   readonly clearedHighlights: Array<string | undefined> = [];
   readonly announcements: string[] = [];
   readonly liveBuffers = new Map<string, string>();
   connected = true;
+  quitCalls = 0;
   closed = false;
 
-  constructor(private readonly root: string) {}
+  constructor(
+    private readonly root: string,
+    socketPath?: string,
+  ) {
+    this.socketPath = socketPath ?? `/tmp/fake-nvim-${MemoryEditorAdapter.nextSocketSeq++}.sock`;
+  }
 
   buildLaunchCommand(initialFile?: string): string {
     return initialFile
-      ? `nvim --listen /tmp/fake-nvim.sock ${initialFile}`
-      : "nvim --listen /tmp/fake-nvim.sock";
+      ? `nvim --listen ${this.socketPath} ${initialFile}`
+      : `nvim --listen ${this.socketPath}`;
   }
 
   async isConnected(): Promise<boolean> {
@@ -107,6 +114,11 @@ class MemoryEditorAdapter implements EditorAdapter {
     }
     this.liveBuffers.delete(snapshot.path);
     await fs.rm(abs, { force: true });
+  }
+
+  async quit(): Promise<void> {
+    this.quitCalls += 1;
+    this.connected = false;
   }
 
   async close(): Promise<void> {
@@ -287,6 +299,38 @@ describe("TrainingProtocolEngine", () => {
     expect(engine.checkAgentWritePermission("ses_2").allowed).toBe(true);
   });
 
+  test("giveControlBack from human_attempt transitions cell to agent_writing so agent writes are unblocked", async () => {
+    await engine.startSession({ sessionID: "ses_hb", task: "Logout" });
+    await engine.planCells("ses_hb", [
+      { title: "Write logout", goal: "Clear session", targetFile: "src/auth.ts" },
+    ]);
+    await engine.openCell("ses_hb", 0);
+    await engine.chooseMode("ses_hb", "human");
+    expect(engine.checkAgentWritePermission("ses_hb").allowed).toBe(false);
+
+    editor.liveBuffers.set("src/auth.ts", "// learner started writing\n");
+    const handback = await engine.giveControlBack("ses_hb", "Please finish it");
+    expect(handback.state.control).toBe("agent");
+    expect(handback.state.cells[0]!.status).toBe("agent_writing");
+    expect(engine.checkAgentWritePermission("ses_hb").allowed).toBe(true);
+  });
+
+  test("stopSession quits editor cleanly and restarting creates a fresh unique socket path", async () => {
+    const firstState = await engine.startSession({ sessionID: "ses_restart", task: "Run 1" });
+    const firstEditor = editor;
+    expect(firstState.editorSocket).toBe(firstEditor.socketPath);
+
+    await engine.stopSession("ses_restart");
+    expect(firstEditor.quitCalls).toBe(1);
+    expect(firstEditor.closed).toBe(true);
+
+    const secondState = await engine.startSession({ sessionID: "ses_restart", task: "Run 2" });
+    const secondEditor = editor;
+    expect(secondEditor).not.toBe(firstEditor);
+    expect(secondState.editorSocket).toBe(secondEditor.socketPath);
+    expect(secondState.editorSocket).not.toBe(firstState.editorSocket);
+  });
+
   test("starts right pane in shell, visibly types nvim command on openCell, streams edits with baseline, and clears highlights on accept", async () => {
     const cmuxCalls: Array<readonly string[]> = [];
     const liveCmux = new CmuxAdapter({
@@ -350,7 +394,7 @@ describe("TrainingProtocolEngine", () => {
         .filter((c) => c[0] === "send")
         .map((c) => c[5])
         .join("");
-      expect(typedText).toContain("mkdir -p web && nvim --listen /tmp/fake-nvim.sock web/index.html");
+      expect(typedText).toContain(`mkdir -p web && nvim --listen ${liveEditor.socketPath} web/index.html`);
       expect(liveEditor.connected).toBe(true);
 
       await shellEngine.chooseMode("ses_shell", "agent");

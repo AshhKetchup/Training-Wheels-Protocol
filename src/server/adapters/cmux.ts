@@ -47,10 +47,70 @@ interface CmuxListPanesPayload {
   readonly panes?: readonly CmuxPaneInfo[];
 }
 
+interface CmuxSurfaceInfo {
+  readonly id?: string;
+  readonly index?: number;
+  readonly ref?: string;
+  readonly selected?: boolean;
+  readonly title?: string;
+  readonly type?: string;
+}
+
+interface CmuxListPaneSurfacesPayload {
+  readonly pane_ref?: string;
+  readonly surfaces?: readonly CmuxSurfaceInfo[];
+}
+
 export interface EnsureHelperPaneOptions {
   readonly cwd: string;
   readonly initialCommand?: string;
   readonly existing?: CmuxBinding;
+  readonly reuseVisibleRightSurface?: boolean;
+}
+
+export function looksLikeBusyEditorScreen(screen: string, title?: string): boolean {
+  if (title) {
+    if (
+      /--listen\b/.test(title) ||
+      /(?:^|&&\s*|;\s*|\|\|\s*)(?:n?vim|hx|helix|nano|emacs|less|man|top|htop)(?:\s|$)/i.test(
+        title.trim(),
+      ) ||
+      /\s-\s(?:N?VIM|HELIX)\s*$/i.test(title)
+    ) {
+      return true;
+    }
+  }
+
+  const nonEmptyLines = screen
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim().length > 0);
+
+  if (nonEmptyLines.length === 0) return false;
+
+  // Multiple lone tilde lines are the classic Vim/Neovim empty-buffer indicator.
+  const tildeLines = nonEmptyLines.filter((line) => /^~\s*$/.test(line)).length;
+  if (tildeLines >= 2) return true;
+
+  // Inspect the bottom few visible lines for editor statuslines, rulers, or mode banners.
+  const tailLines = nonEmptyLines.slice(-4);
+  for (const line of tailLines) {
+    if (
+      /--\s*(?:INSERT|REPLACE|VISUAL(?:\s+(?:LINE|BLOCK))?|SELECT|TERMINAL)\s*--/.test(line) ||
+      /\[No Name\]/.test(line) ||
+      /\b\d+,\d+(?:-\d+)?\s+(?:Top|Bot|All|\d+%)\s*$/.test(line) ||
+      /^\s*(?:NORMAL|INSERT|VISUAL|COMMAND|REPLACE|SELECT)\s+.*(?:\d+:\d+|\d+%|\b(?:unix|utf-8|dos)\b)/i.test(
+        line,
+      ) ||
+      /^\s*(?:NOR|INS|SEL)\s+\S+/.test(line) ||
+      /^--More--/.test(line) ||
+      /^\(END\)$/.test(line)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export interface RunVisibleCommandResult {
@@ -202,6 +262,48 @@ export class CmuxAdapter {
     );
 
     if (rightPane?.ref) {
+      const surfacesRes = await this.run([
+        "list-pane-surfaces",
+        "--workspace",
+        workspaceID,
+        "--pane",
+        rightPane.ref,
+        "--json",
+      ]);
+      const surfaces =
+        parseJsonSafely<CmuxListPaneSurfacesPayload>(surfacesRes.stdout)?.surfaces ?? [];
+      const selectedSurface =
+        surfaces.find((s) => s.selected) ??
+        (rightPane.selected_surface_ref
+          ? surfaces.find((s) => s.ref === rightPane.selected_surface_ref)
+          : undefined);
+      const visibleSurfaceRef = rightPane.selected_surface_ref ?? selectedSurface?.ref;
+
+      // Prefer reusing the already-visible right-pane terminal shell so we never
+      // leave the learner staring at a different tab while typing into a hidden tab.
+      if (options.reuseVisibleRightSurface !== false && visibleSurfaceRef) {
+        const isTerminal = !selectedSurface?.type || selectedSurface.type === "terminal";
+        if (isTerminal) {
+          const candidateBinding: CmuxBinding = {
+            ...base,
+            helperPaneID: rightPane.ref,
+            helperSurfaceID: visibleSurfaceRef,
+          };
+          const viewport = await this.readScreen(candidateBinding, 30, { scrollback: false });
+          if (!looksLikeBusyEditorScreen(viewport, selectedSurface?.title)) {
+            const cdPrefix = `cd ${shellQuote(options.cwd)}`;
+            const startupCommand = options.initialCommand?.trim()
+              ? `${cdPrefix} && ${options.initialCommand}`
+              : cdPrefix;
+            const sent = await this.sendText(candidateBinding, `${startupCommand}\n`);
+            if (sent) {
+              return candidateBinding;
+            }
+          }
+        }
+      }
+
+      // Fall back to adding a new terminal tab in rightPane without stealing focus.
       const args = [
         "new-surface",
         "--workspace",
@@ -229,10 +331,23 @@ export class CmuxAdapter {
         };
       }
       const helperSurfaceID = parseRefFromOutput(created.stdout, "surface");
+      const existingCount = surfaces.length || rightPane.surface_refs?.length || 0;
+      const tabLabel = existingCount > 0 ? `tab #${existingCount + 1}` : "a new tab";
+      const reason =
+        options.reuseVisibleRightSurface === false
+          ? "a fresh terminal tab was requested"
+          : !visibleSurfaceRef
+            ? "no visible right-pane terminal was selected"
+            : selectedSurface?.type && selectedSurface.type !== "terminal"
+              ? `the visible right tab was ${selectedSurface.type}`
+              : "the visible right tab was busy";
+      const tabNote = `Opened right-pane ${tabLabel} (${helperSurfaceID ?? "terminal"}) because ${reason}.`;
+      const note = base.note ? `${base.note} ${tabNote}` : tabNote;
       return {
         ...base,
         helperPaneID: rightPane.ref,
         helperSurfaceID,
+        note,
       };
     }
 
@@ -346,18 +461,23 @@ export class CmuxAdapter {
     return { command, screenTail, sent: true };
   }
 
-  async readScreen(binding: CmuxBinding, lines = 80): Promise<string> {
+  async readScreen(
+    binding: CmuxBinding,
+    lines = 80,
+    options?: { readonly scrollback?: boolean },
+  ): Promise<string> {
     if (!binding.available || !binding.workspaceID || !binding.helperSurfaceID) return "";
-    const result = await this.run([
+    const args = [
       "read-screen",
       "--workspace",
       binding.workspaceID,
       "--surface",
       binding.helperSurfaceID,
-      "--scrollback",
-      "--lines",
-      String(lines),
-    ]);
+    ];
+    if (options?.scrollback !== false) {
+      args.push("--scrollback", "--lines", String(lines));
+    }
+    const result = await this.run(args);
     return result.exitCode === 0 ? result.stdout : "";
   }
 

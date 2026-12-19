@@ -9,7 +9,7 @@ import {
   MsgpackExt,
   MsgpackStreamDecoder,
 } from "../src/server/adapters/msgpack.js";
-import { NeovimAdapter } from "../src/server/adapters/neovim.js";
+import { buildShortSocketPath, NeovimAdapter } from "../src/server/adapters/neovim.js";
 
 interface MockNeovimState {
   mode: string;
@@ -299,6 +299,38 @@ describe("NeovimAdapter", () => {
     expect(state.clearedNamespaces).toBeGreaterThanOrEqual(2);
   });
 
+  test("buildShortSocketPath creates distinct short socket paths per run for the same sessionID", () => {
+    const first = buildShortSocketPath("ses_same_session_id_1234567890");
+    const second = buildShortSocketPath("ses_same_session_id_1234567890");
+    const explicit = buildShortSocketPath("ses_same_session_id_1234567890", "abc123");
+
+    expect(first).not.toBe(second);
+    expect(path.basename(first)).toMatch(/^oc-tw-[0-9a-f]{8}-[0-9a-f]{6}\.sock$/);
+    expect(path.basename(second)).toMatch(/^oc-tw-[0-9a-f]{8}-[0-9a-f]{6}\.sock$/);
+    expect(path.basename(explicit)).toMatch(/^oc-tw-[0-9a-f]{8}-abc123\.sock$/);
+    // Must remain well under macOS's 104-byte Unix domain socket path limit.
+    expect(Buffer.byteLength(first, "utf8")).toBeLessThan(100);
+    expect(Buffer.byteLength(second, "utf8")).toBeLessThan(100);
+  });
+
+  test("quit saves and exits Neovim cleanly when in normal mode, and skips qa! in insert mode", async () => {
+    await adapter.openFile("src/login.ts");
+    await adapter.quit();
+    expect(state.commands).toContain("silent! wa | silent! qa!");
+
+    // Reconnect in insert mode: quit must NOT force-quit over active typing.
+    const insertAdapter = new NeovimAdapter({
+      workspaceRoot: tmpDir,
+      sessionID: "ses_insert",
+      socketPath,
+      stepDelayMs: 0,
+    });
+    state.commands.length = 0;
+    state.mode = "i";
+    await insertAdapter.quit();
+    expect(state.commands).not.toContain("silent! wa | silent! qa!");
+  });
+
   test("reverts existing and newly created files cleanly", async () => {
     const existing = path.join(tmpDir, "src/login.ts");
     await fs.mkdir(path.dirname(existing), { recursive: true });
@@ -353,9 +385,18 @@ describe("NeovimAdapter live headless integration (if nvim installed)", () => {
       expect(disk).toContain("Streamed live!");
 
       await liveAdapter.clearHighlights("demo.html");
+      const exited = new Promise<number | null>((resolve) => {
+        proc.once("exit", (code) => resolve(code));
+      });
+      await liveAdapter.quit();
+      const exitCode = await Promise.race([
+        exited,
+        new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 3_000)),
+      ]);
+      expect(exitCode).toBe(0);
     } finally {
       await liveAdapter.close();
-      proc.kill("SIGKILL");
+      if (proc.exitCode === null) proc.kill("SIGKILL");
       await fs.rm(dir, { recursive: true, force: true });
     }
   });

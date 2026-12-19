@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { CmuxAdapter, shellQuote, type CommandRunner } from "../src/server/adapters/cmux.js";
+import {
+  CmuxAdapter,
+  looksLikeBusyEditorScreen,
+  shellQuote,
+  type CommandRunner,
+} from "../src/server/adapters/cmux.js";
 
 function createFakeRunner(
   handler: (args: readonly string[]) => { stdout?: string; stderr?: string; exitCode?: number },
@@ -154,6 +159,263 @@ describe("CmuxAdapter", () => {
     expect(binding.helperSurfaceID).toBe("surface:21");
     expect(calls.some((c) => c[0] === "new-surface")).toBe(true);
     expect(calls.some((c) => c[0] === "new-pane")).toBe(false);
+    expect(calls.some((c) => c[0].startsWith("focus-") || c[0] === "select-workspace")).toBe(false);
+  });
+
+  test("reuses an idle visible right-pane terminal surface instead of creating hidden background tabs", async () => {
+    const { runner, calls } = createFakeRunner((args) => {
+      if (args[0] === "identify") {
+        return {
+          stdout: JSON.stringify({
+            caller: { workspace_ref: "workspace:1", surface_ref: "surface:10" },
+          }),
+        };
+      }
+      if (args[0] === "list-panes") {
+        return {
+          stdout: JSON.stringify({
+            panes: [
+              {
+                ref: "pane:1",
+                focused: true,
+                pixel_frame: { x: 0, y: 0 },
+                surface_refs: ["surface:10"],
+              },
+              {
+                ref: "pane:2",
+                focused: false,
+                pixel_frame: { x: 760, y: 0 },
+                selected_surface_ref: "surface:42",
+                surface_refs: ["surface:40", "surface:42"],
+              },
+            ],
+          }),
+        };
+      }
+      if (args[0] === "list-pane-surfaces") {
+        return {
+          stdout: JSON.stringify({
+            pane_ref: "pane:2",
+            surfaces: [
+              {
+                ref: "surface:40",
+                index: 0,
+                selected: false,
+                title: "nvim --listen /tmp/old.sock",
+                type: "terminal",
+              },
+              {
+                ref: "surface:42",
+                index: 1,
+                selected: true,
+                title: "…/projects/personal/opencode-training-wheels",
+                type: "terminal",
+              },
+            ],
+          }),
+        };
+      }
+      if (args[0] === "read-screen") {
+        return {
+          stdout: "~/p/p/opencode-training-wheels main ❯\n",
+        };
+      }
+      return { stdout: "OK" };
+    });
+
+    const adapter = new CmuxAdapter({ runner, env: {} });
+    const binding = await adapter.ensureHelperPane({
+      cwd: "/Users/dev/my app",
+      initialCommand: "printf ready",
+    });
+
+    expect(binding.helperPaneID).toBe("pane:2");
+    expect(binding.helperSurfaceID).toBe("surface:42");
+    expect(calls.some((c) => c[0] === "new-surface")).toBe(false);
+    expect(calls.some((c) => c[0] === "new-pane")).toBe(false);
+    expect(calls.some((c) => c[0].startsWith("focus-") || c[0] === "select-workspace")).toBe(false);
+
+    const readCall = calls.find((c) => c[0] === "read-screen")!;
+    expect(readCall).toEqual([
+      "read-screen",
+      "--workspace",
+      "workspace:1",
+      "--surface",
+      "surface:42",
+    ]);
+
+    const sendCall = calls.find((c) => c[0] === "send")!;
+    expect(sendCall).toEqual([
+      "send",
+      "--workspace",
+      "workspace:1",
+      "--surface",
+      "surface:42",
+      "cd '/Users/dev/my app' && printf ready\n",
+    ]);
+  });
+
+  test("falls back to new-surface with tab note when visible right-pane surface is running Neovim", async () => {
+    const { runner, calls } = createFakeRunner((args) => {
+      if (args[0] === "identify") {
+        return {
+          stdout: JSON.stringify({
+            caller: { workspace_ref: "workspace:1", surface_ref: "surface:10" },
+          }),
+        };
+      }
+      if (args[0] === "list-panes") {
+        return {
+          stdout: JSON.stringify({
+            panes: [
+              {
+                ref: "pane:1",
+                focused: true,
+                pixel_frame: { x: 0, y: 0 },
+                surface_refs: ["surface:10"],
+              },
+              {
+                ref: "pane:2",
+                focused: false,
+                pixel_frame: { x: 760, y: 0 },
+                selected_surface_ref: "surface:40",
+                surface_refs: ["surface:40"],
+              },
+            ],
+          }),
+        };
+      }
+      if (args[0] === "list-pane-surfaces") {
+        return {
+          stdout: JSON.stringify({
+            pane_ref: "pane:2",
+            surfaces: [
+              {
+                ref: "surface:40",
+                index: 0,
+                selected: true,
+                title: "…/projects/personal/opencode-training-wheels",
+                type: "terminal",
+              },
+            ],
+          }),
+        };
+      }
+      if (args[0] === "read-screen") {
+        return {
+          stdout: [
+            "    1 :root {",
+            "    2   --bg: #0b1020;",
+            "~/projects/docs/styles.css                     1,1            Top",
+            "-- INSERT --",
+          ].join("\n"),
+        };
+      }
+      if (args[0] === "new-surface") {
+        return { stdout: JSON.stringify({ surface_ref: "surface:41" }) };
+      }
+      return { stdout: "" };
+    });
+
+    const adapter = new CmuxAdapter({ runner, env: {} });
+    const binding = await adapter.ensureHelperPane({
+      cwd: "/workspace",
+      initialCommand: "printf ready",
+    });
+
+    expect(binding.helperPaneID).toBe("pane:2");
+    expect(binding.helperSurfaceID).toBe("surface:41");
+    expect(binding.note).toContain("tab #2");
+    expect(binding.note).toContain("busy");
+    expect(calls.some((c) => c[0] === "new-surface")).toBe(true);
+    expect(calls.some((c) => c[0] === "send")).toBe(false);
+    expect(calls.some((c) => c[0].startsWith("focus-") || c[0] === "select-workspace")).toBe(false);
+  });
+
+  test("falls back to new-surface without reading screen when visible right-pane surface is a browser", async () => {
+    const { runner, calls } = createFakeRunner((args) => {
+      if (args[0] === "identify") {
+        return {
+          stdout: JSON.stringify({
+            caller: { workspace_ref: "workspace:1", surface_ref: "surface:10" },
+          }),
+        };
+      }
+      if (args[0] === "list-panes") {
+        return {
+          stdout: JSON.stringify({
+            panes: [
+              {
+                ref: "pane:1",
+                focused: true,
+                pixel_frame: { x: 0, y: 0 },
+                surface_refs: ["surface:10"],
+              },
+              {
+                ref: "pane:2",
+                focused: false,
+                pixel_frame: { x: 760, y: 0 },
+                selected_surface_ref: "surface:50",
+                surface_refs: ["surface:50", "surface:51"],
+              },
+            ],
+          }),
+        };
+      }
+      if (args[0] === "list-pane-surfaces") {
+        return {
+          stdout: JSON.stringify({
+            pane_ref: "pane:2",
+            surfaces: [
+              { ref: "surface:50", index: 0, selected: true, title: "http://localhost:3000", type: "browser" },
+              { ref: "surface:51", index: 1, selected: false, title: "zsh", type: "terminal" },
+            ],
+          }),
+        };
+      }
+      if (args[0] === "new-surface") {
+        return { stdout: JSON.stringify({ surface_ref: "surface:52" }) };
+      }
+      return { stdout: "" };
+    });
+
+    const adapter = new CmuxAdapter({ runner, env: {} });
+    const binding = await adapter.ensureHelperPane({
+      cwd: "/workspace",
+      initialCommand: "printf ready",
+    });
+
+    expect(binding.helperPaneID).toBe("pane:2");
+    expect(binding.helperSurfaceID).toBe("surface:52");
+    expect(binding.note).toContain("tab #3");
+    expect(binding.note).toContain("browser");
+    expect(calls.some((c) => c[0] === "read-screen")).toBe(false);
+    expect(calls.some((c) => c[0] === "new-surface")).toBe(true);
+    expect(calls.some((c) => c[0].startsWith("focus-") || c[0] === "select-workspace")).toBe(false);
+  });
+
+  test("looksLikeBusyEditorScreen distinguishes active editors from idle shell prompts", () => {
+    expect(
+      looksLikeBusyEditorScreen(
+        "~/p/p/opencode-training-wheels main ❯\n",
+        "…/projects/personal/opencode-training-wheels",
+      ),
+    ).toBe(false);
+    expect(
+      looksLikeBusyEditorScreen(
+        "line 1\n~\n~\n~\n",
+        "…/projects/personal/opencode-training-wheels",
+      ),
+    ).toBe(true);
+    expect(
+      looksLikeBusyEditorScreen(
+        "",
+        "cd /Users/dev/app && nvim --listen /tmp/oc-tw-12345678-abcdef.sock",
+      ),
+    ).toBe(true);
+    expect(
+      looksLikeBusyEditorScreen("src/app.ts   12,4   45%\n", "zsh"),
+    ).toBe(true);
   });
 
   test("returns unavailable cleanly when cmux is missing", async () => {

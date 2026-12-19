@@ -32,5 +32,6 @@ export interface EditorAdapter {
   clearHighlights(relativePath?: string): Promise<void>;
   announce(message: string): Promise<void>;
   revertFile(snapshot: FileSnapshot): Promise<void>;
+  quit(): Promise<void>;
   close(): Promise<void>;
 }

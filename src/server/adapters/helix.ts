@@ -82,5 +82,7 @@ export class HelixAdapter implements EditorAdapter {
     await fs.rm(abs, { force: true });
   }
 
+  async quit(): Promise<void> {}
+
   async close(): Promise<void> {}
 }

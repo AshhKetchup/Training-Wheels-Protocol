@@ -45,10 +45,14 @@ function normalizeWriteOptions(options?: WriteFileOptions | number): WriteFileOp
   return options ?? {};
 }
 
-export function buildShortSocketPath(sessionID: string): string {
+export function buildShortSocketPath(sessionID: string, nonce?: string): string {
   // Keep Unix socket path well under macOS's 104-byte sun_path limit.
-  const digest = crypto.createHash("sha256").update(sessionID).digest("hex").slice(0, 12);
-  return path.join(os.tmpdir(), `oc-tw-${digest}.sock`);
+  const digest = crypto.createHash("sha256").update(sessionID).digest("hex").slice(0, 8);
+  const rawNonce = (nonce ?? crypto.randomBytes(3).toString("hex"))
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .slice(0, 8);
+  const suffix = rawNonce || crypto.randomBytes(3).toString("hex");
+  return path.join(os.tmpdir(), `oc-tw-${digest}-${suffix}.sock`);
 }
 
 export class NeovimAdapter implements EditorAdapter {
@@ -411,6 +415,29 @@ export class NeovimAdapter implements EditorAdapter {
     }
 
     await fs.rm(abs, { force: true });
+  }
+
+  async quit(): Promise<void> {
+    try {
+      const info = await this.rpc.request<{ mode?: string; blocking?: boolean }>("nvim_get_mode");
+      const mode = typeof info?.mode === "string" ? info.mode : "";
+      const safe =
+        !info?.blocking &&
+        !mode.startsWith("i") &&
+        !mode.startsWith("R") &&
+        !mode.startsWith("c");
+      if (safe) {
+        try {
+          await this.rpc.request("nvim_command", ["silent! wa | silent! qa!"]);
+        } catch {
+          // Neovim closes the RPC socket as it exits; ignore expected disconnect errors.
+        }
+      }
+    } catch {
+      // Not connected or already exited; nothing to quit.
+    } finally {
+      await this.close();
+    }
   }
 
   async close(): Promise<void> {

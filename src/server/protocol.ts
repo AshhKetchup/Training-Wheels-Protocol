@@ -218,26 +218,27 @@ export class TrainingProtocolEngine {
   }): Promise<TrainingSessionState> {
     const existing = this.sessions.get(input.sessionID);
     const editorKind: EditorKind = input.editor ?? existing?.state.editor ?? "neovim";
+    const reuseActiveSession = Boolean(existing?.state.active && existing.state.editor === editorKind);
 
-    if (existing && existing.state.editor !== editorKind) {
+    if (existing && !reuseActiveSession) {
+      await existing.editor.quit();
       await existing.editor.close();
     }
 
-    const editor =
-      existing && existing.state.editor === editorKind
-        ? existing.editor
-        : this.createEditor({
-            sessionID: input.sessionID,
-            editor: editorKind,
-            workspaceRoot: this.workspaceRoot,
-          });
+    const editor = reuseActiveSession
+      ? existing!.editor
+      : this.createEditor({
+          sessionID: input.sessionID,
+          editor: editorKind,
+          workspaceRoot: this.workspaceRoot,
+        });
 
     // Start the right-side pane in a normal interactive shell first so the learner
     // watches every command (like `nvim --listen ... <file>`) get typed visibly.
     const cmux: CmuxBinding = await this.cmux.ensureHelperPane({
       cwd: this.workspaceRoot,
       initialCommand: `printf '\\n# Training Wheels Protocol ready (${editorKind}) — waiting for Cell 1...\\n'`,
-      existing: existing?.state.cmux,
+      existing: reuseActiveSession ? existing?.state.cmux : undefined,
     });
 
     const initialState: TrainingSessionState = {
@@ -258,7 +259,7 @@ export class TrainingProtocolEngine {
     this.sessions.set(input.sessionID, record);
 
     const note = cmux.available
-      ? `Started Training Wheels (${editorKind}) in right pane ${cmux.helperSurfaceID ?? ""}`.trim()
+      ? `Started Training Wheels (${editorKind}) in right pane ${cmux.helperSurfaceID ?? ""}${cmux.note ? ` — ${cmux.note}` : ""}`.trim()
       : `Started Training Wheels (${editorKind}) without cmux pane (${cmux.note ?? "unavailable"})`;
 
     return this.commitState(record, initialState, { level: "info", message: note });
@@ -268,6 +269,7 @@ export class TrainingProtocolEngine {
     const record = this.sessions.get(sessionID);
     if (!record) return null;
 
+    await record.editor.quit();
     await record.editor.close();
     const stopped: TrainingSessionState = {
       ...record.state,
@@ -670,6 +672,7 @@ export class TrainingProtocolEngine {
 
   async takeControl(sessionID: string): Promise<TrainingSessionState> {
     const record = this.requireRecord(sessionID);
+    await record.editor.announce("[Training Wheels] You are driving — edit freely");
     const next: TrainingSessionState = {
       ...omitLastError(record.state),
       control: "human",
@@ -695,10 +698,15 @@ export class TrainingProtocolEngine {
       liveBufferText = latest.existed ? latest.content : "(file does not exist yet)";
     }
 
-    const next: TrainingSessionState = {
+    let next: TrainingSessionState = {
       ...omitLastError(record.state),
       control: "agent",
     };
+    if (current?.status === "human_attempt") {
+      next = this.replaceCell(next, current.index, (c) => ({ ...c, status: "agent_writing" }));
+    }
+
+    await record.editor.announce("[Training Wheels] Control returned to agent");
 
     const committed = await this.commitState(record, next, {
       level: "info",
