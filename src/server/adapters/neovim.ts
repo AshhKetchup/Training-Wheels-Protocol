@@ -148,6 +148,7 @@ export class NeovimAdapter implements EditorAdapter {
         { fg: 0x60a5fa, italic: true },
       ]);
       await this.rpc.request("nvim_command", ["silent! setlocal number signcolumn=yes"]);
+      await this.rpc.request("nvim_command", ["silent! set shortmess+=F"]);
       this.highlightsInitialized = true;
       return this.diffNamespaceId;
     } catch {
@@ -390,10 +391,12 @@ export class NeovimAdapter implements EditorAdapter {
   async announce(message: string): Promise<void> {
     if (!(await this.isConnected())) return;
     try {
-      await this.rpc.request("nvim_echo", [[[message, "Title"]], false, {}]);
+      const escaped = message.replaceAll("%", "%%");
+      const value = `%#Title# ${escaped}`;
+      await this.rpc.request("nvim_set_option_value", ["winbar", value, { win: 0 }]);
       await this.rpc.request("nvim_command", ["silent! redraw"]);
     } catch {
-      // Best-effort statusline announcement.
+      // Best-effort winbar announcement.
     }
   }
 

@@ -23,6 +23,7 @@ interface MockNeovimState {
   extmarks: Array<{ line: number; opts: Record<string, unknown> }>;
   clearedNamespaces: number;
   echoes: string[];
+  winbars: string[];
 }
 
 async function startMockNeovimServer(socketPath: string): Promise<{
@@ -41,6 +42,7 @@ async function startMockNeovimServer(socketPath: string): Promise<{
     extmarks: [],
     clearedNamespaces: 0,
     echoes: [],
+    winbars: [],
   };
 
   const bufIdToPath = new Map<number, string>();
@@ -96,6 +98,15 @@ async function startMockNeovimServer(socketPath: string): Promise<{
             case "nvim_echo": {
               const chunks = params[0] as Array<[string, string]>;
               state.echoes.push(chunks.map((c) => c[0]).join(""));
+              result = null;
+              break;
+            }
+            case "nvim_set_option_value": {
+              const name = String(params[0] ?? "");
+              const value = String(params[1] ?? "");
+              if (name === "winbar") {
+                state.winbars.push(value);
+              }
               result = null;
               break;
             }
@@ -311,6 +322,17 @@ describe("NeovimAdapter", () => {
     // Must remain well under macOS's 104-byte Unix domain socket path limit.
     expect(Buffer.byteLength(first, "utf8")).toBeLessThan(100);
     expect(Buffer.byteLength(second, "utf8")).toBeLessThan(100);
+  });
+
+  test("announce sets winbar with escaped % tokens and never calls nvim_echo", async () => {
+    await adapter.openFile("src/auth.ts");
+    expect(state.commands).toContain("silent! set shortmess+=F");
+
+    await adapter.announce("[Training Wheels] Cell 1: 100% done — check %s");
+    expect(state.echoes).toEqual([]);
+    expect(state.winbars).toEqual([
+      "%#Title# [Training Wheels] Cell 1: 100%% done — check %%s",
+    ]);
   });
 
   test("quit saves and exits Neovim cleanly when in normal mode, and skips qa! in insert mode", async () => {
