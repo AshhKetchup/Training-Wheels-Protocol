@@ -1,6 +1,6 @@
 {
   "name": "opencode-training-wheels",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,7 +9,23 @@
     "./rpc": "./src/rpc.ts"
   },
   "files": ["src"],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
   "dependencies": {
-    "@opencode/plugin": "latest"
+    "@opencode/plugin": "2.2.7"
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.8.1",
+    "@opentui/solid": ">=0.8.1",
+    "solid-js": ">=1.9.0"
+  },
+  "devDependencies": {
+    "@opentui/core": "0.9.19",
+    "@opentui/solid": "0.9.19",
+    "@types/bun": "latest",
+    "solid-js": "1.9.16",
+    "typescript": "^5.8.2"
   }
 }
