@@ -62,6 +62,10 @@ Panel shortcuts (active while panel is focused):
 - `a` Accept · `x` Reject (rollback) · `t` Take control · `g` Give control back
 - `Enter` Action menu · `f` Fullscreen · `q` Close panel · `s` Stop protocol
 
+### Live agent progress
+
+While the agent has control, the panel mirrors its public response as it streams, recent tool activity, and protocol updates. A working indicator and elapsed timer keep long model requests visible even before text arrives. Choice/review prompts, permission requests, errors, and idle sessions are labeled explicitly; `[t] Take control` remains available while the agent works. Private reasoning and raw tool output are not mirrored.
+
 ## Development
 
 ```bash

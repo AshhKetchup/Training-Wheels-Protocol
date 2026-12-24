@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin/tui";
 import { Show } from "solid-js";
+import { getAgentProgress, type AgentRun, type TrainingActivity } from "./ui/agent-progress.js";
 import {
   TrainingWheelsRpc,
   type RpcChooseModeOutput,
@@ -26,13 +27,15 @@ export { formatRpcError };
 
 interface TuiMemoryStore {
   sessions: Record<string, TrainingSessionState | null>;
+  runs: Record<string, AgentRun | undefined>;
+  activities: Record<string, TrainingActivity[]>;
 }
 
 export default Plugin.define({
   id: "opencode-training-wheels.tui",
   setup(context) {
     const [store, updateStore] = context.storage.memory<TuiMemoryStore>("training-wheels-state", {
-      initial: { sessions: {} },
+      initial: { sessions: {}, runs: {}, activities: {} },
     });
 
     const rpc = context.client.rpc(TrainingWheelsRpc);
@@ -49,8 +52,18 @@ export default Plugin.define({
     };
 
     const setSessionState = (sessionID: string, state: TrainingSessionState | null) => {
+      const wasActive = store.sessions[sessionID]?.active;
+      const initialRun: AgentRun | undefined = state?.active && !wasActive
+        ? { startedAt: Date.now(), afterMessageID: context.data.session.message.list(sessionID).at(-1)?.id, waiting: false }
+        : undefined;
       updateStore((draft) => {
         draft.sessions[sessionID] = state;
+        if (!state?.active || !wasActive) {
+          draft.runs ??= {};
+          draft.activities ??= {};
+          draft.runs[sessionID] = initialRun;
+          draft.activities[sessionID] = [];
+        }
       });
     };
 
@@ -58,12 +71,38 @@ export default Plugin.define({
       return store.sessions[sessionID] ?? null;
     };
 
+    const beginRun = (sessionID: string, waiting: boolean) => {
+      const messages = context.data.session.message.list(sessionID);
+      const run: AgentRun = { startedAt: Date.now(), afterMessageID: messages.at(-1)?.id, waiting };
+      updateStore((draft) => {
+        draft.runs ??= {};
+        draft.activities ??= {};
+        draft.runs[sessionID] = run;
+        draft.activities[sessionID] = [];
+      });
+      return run;
+    };
+
+    const getProgress = (sessionID: string) => getAgentProgress(
+      getSessionState(sessionID),
+      context.data.session.message.list(sessionID),
+      context.data.session.status(sessionID) === "running",
+      store.runs?.[sessionID],
+      (context.data.session.permission.list(sessionID)?.length ?? 0) > 0,
+    );
+
     const sendPromptToSession = async (sessionID: string, text?: string) => {
       if (!text?.trim()) return;
-      await context.client.session.prompt({
-        sessionID,
-        text,
-      });
+      const run = beginRun(sessionID, true);
+      try {
+        await context.client.session.prompt({ sessionID, text });
+      } catch (error) {
+        updateStore((draft) => {
+          if (draft.runs[sessionID]?.startedAt !== run.startedAt) return;
+          draft.runs[sessionID] = { ...run, waiting: false, endedAt: Date.now(), error: formatRpcError(error) };
+        });
+        throw error;
+      }
     };
 
     const refreshStatus = async (sessionID: string): Promise<TrainingSessionState | null> => {
@@ -317,13 +356,51 @@ export default Plugin.define({
     });
 
     const unsubscribeActivity = rpc.events.on("activity", (event) => {
-      const data = event.data as { level?: "info" | "warn" | "error"; message?: string };
-      if (!data?.message) return;
+      const data = event.data as { sessionID?: string; level?: "info" | "warn" | "error"; message?: string };
+      if (!data?.sessionID || !data.message || !getSessionState(data.sessionID)?.active) return;
+      const sessionID = data.sessionID;
+      const activity: TrainingActivity = { level: data.level ?? "info", message: data.message.slice(0, 500) };
+      updateStore((draft) => {
+        draft.activities ??= {};
+        draft.activities[sessionID] = [...(draft.activities[sessionID] ?? []), activity].slice(-3);
+      });
+      if (getActiveSessionID() !== sessionID) return;
       if (data.level === "error" || data.level === "warn") {
         context.ui.toast.show({
           title: "Training Wheels",
           message: data.message,
           variant: data.level === "error" ? "error" : "warning",
+        });
+      }
+    });
+
+    const unsubscribeExecution = context.data.listen(({ details: event }) => {
+      if (!event.type.startsWith("session.execution.")) return;
+      if (!("sessionID" in event.data)) return;
+      const sessionID = event.data.sessionID;
+      if (typeof sessionID !== "string" || !getSessionState(sessionID)?.active) return;
+      if (event.type === "session.execution.started") {
+        // A locally submitted prompt already captured the pre-run message boundary.
+        const run = store.runs?.[sessionID]?.waiting ? store.runs[sessionID]! : beginRun(sessionID, false);
+        updateStore((draft) => { draft.runs[sessionID] = { ...run, waiting: false }; });
+      } else if (
+        event.type === "session.execution.succeeded" ||
+        event.type === "session.execution.failed" ||
+        event.type === "session.execution.interrupted"
+      ) {
+        updateStore((draft) => {
+          const run = draft.runs?.[sessionID];
+          if (!run) return;
+          draft.runs[sessionID] = {
+            ...run,
+            waiting: false,
+            endedAt: Date.now(),
+            error: event.type === "session.execution.failed"
+              ? formatRpcError(event.data.error)
+              : event.type === "session.execution.interrupted"
+                ? `Interrupted (${event.data.reason})`
+                : undefined,
+          };
         });
       }
     });
@@ -335,6 +412,8 @@ export default Plugin.define({
           <TrainingReviewPanel
             panel={panel}
             getState={getSessionState}
+            getProgress={getProgress}
+            getActivities={(sessionID) => store.activities?.[sessionID] ?? []}
             onAction={handleAction}
           />
         </Show>
@@ -344,7 +423,11 @@ export default Plugin.define({
     const removeFooterSlot = context.ui.slot({
       append: "prompt.footer.status",
       render: (input) => {
-        const label = () => (input.sessionID ? formatFooterStatus(getSessionState(input.sessionID)) : "");
+        const label = () => {
+          if (!input.sessionID) return "";
+          const status = formatFooterStatus(getSessionState(input.sessionID));
+          return status ? `${status} · ${getProgress(input.sessionID).label}` : "";
+        };
         return (
           <Show when={label().length > 0}>
             <text fg={(context.theme as any)?.text?.accent}>{label()}</text>
@@ -382,6 +465,7 @@ export default Plugin.define({
     return () => {
       unsubscribeState();
       unsubscribeActivity();
+      unsubscribeExecution();
       removePanelSlot();
       removeFooterSlot();
     };

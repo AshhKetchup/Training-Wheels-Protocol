@@ -13,6 +13,7 @@ export function buildTrainingInstructions(state: TrainingSessionState): string {
     `4. Never use raw edit/write/patch while Training Wheels is active. Only write code with training_write_cell_code after the learner allows it.`,
     `5. If the learner wrote code or pseudocode in [Try it yourself], explain what worked and what the shortcomings were before rewriting the clean final implementation via training_write_cell_code.`,
     `6. After calling training_write_cell_code, STOP and wait for the learner to choose [Accept] or [Reject]. Never advance to the next cell early.`,
+    `7. While working, send short public progress updates before inspecting files, implementing the cell, or running checks. Say what you are doing and why; do not expose private chain-of-thought. The learner sees these updates streamed in the training panel.`,
   ].join("\n");
 }
 

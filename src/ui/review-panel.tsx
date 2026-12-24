@@ -1,6 +1,7 @@
 import type { PanelInput } from "@opencode/plugin/tui/context";
 import { usePlugin } from "@opencode/plugin/tui";
-import { For, Show, createMemo, type Accessor } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
+import { formatAgentProgress, type AgentProgress, type TrainingActivity } from "./agent-progress.js";
 import {
   getCurrentCell,
   type CellStatus,
@@ -133,6 +134,8 @@ export function getAvailableActions(
 export interface TrainingReviewPanelProps {
   readonly panel: PanelInput;
   readonly getState: (sessionID: string) => TrainingSessionState | null;
+  readonly getProgress: (sessionID: string) => AgentProgress;
+  readonly getActivities: (sessionID: string) => readonly TrainingActivity[];
   readonly onAction: (sessionID: string, action: PanelActionItem["id"]) => Promise<void>;
 }
 
@@ -141,6 +144,15 @@ export function TrainingReviewPanel(props: TrainingReviewPanelProps) {
   const state = createMemo(() => props.getState(props.panel.sessionID));
   const currentCell = createMemo(() => getCurrentCell(state()));
   const actions = createMemo(() => getAvailableActions(state()));
+  const progress = createMemo(() => props.getProgress(props.panel.sessionID));
+  const busy = createMemo(() => progress().busy);
+  const [now, setNow] = createSignal(Date.now());
+  createEffect(() => {
+    if (!busy()) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    onCleanup(() => clearInterval(timer));
+  });
 
   const runAction = (id: PanelActionItem["id"]) => {
     void props.onAction(props.panel.sessionID, id);
@@ -260,6 +272,26 @@ export function TrainingReviewPanel(props: TrainingReviewPanelProps) {
           </text>
         </Show>
       </box>
+
+      <Show when={state()?.active}>
+        <box flexDirection="column" gap={1} flexShrink={0}>
+          <text fg={textAccent()}><b>Live Agent Activity</b></text>
+          <text fg={textAccent()}>{formatAgentProgress(progress(), now())}</text>
+          <Show when={progress().text || progress().tools.length || props.getActivities(props.panel.sessionID).length}>
+            <scrollbox height={6} stickyScroll stickyStart="bottom">
+              <box flexDirection="column">
+                <For each={progress().tools}>{(tool) => <text fg={textMuted()}>{tool}</text>}</For>
+                <For each={props.getActivities(props.panel.sessionID)}>
+                  {(activity) => <text fg={activity.level === "info" ? textMuted() : textAccent()}>{activity.message}</text>}
+                </For>
+                <Show when={progress().text}>
+                  <text fg={textBase()}>{progress().text}</text>
+                </Show>
+              </box>
+            </scrollbox>
+          </Show>
+        </box>
+      </Show>
 
       <Show
         when={state()}
