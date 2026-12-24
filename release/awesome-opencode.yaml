@@ -1,0 +1,10 @@
+name: OpenCode Training Wheels
+repo: https://github.com/AshhKetchup/Training-Wheels-Protocol
+tagline: Guided coding with small challenges, progressive hints, scored feedback, and a shared Neovim editor.
+description: >-
+  OpenCode V2 only. Turns feature development into small real-project learning
+  challenges with live agent progress, progressive hints, evidence-based
+  implementation scores, optional explain-back and transfer exercises, and a
+  local learning notebook. Uses cmux and Neovim for visible editing, preserved
+  learner attempts, explicit rewrite approval, and rollback-safe cell decisions.
+min_version: "2.2.7"
