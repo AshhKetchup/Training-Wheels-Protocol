@@ -16,6 +16,12 @@ describe("public package distribution", () => {
     expect(manifest.files).toContain("tsconfig.json");
     expect(read("LICENSE")).toContain("MIT License");
     expect(read("README.md")).not.toContain("/Users/I764547");
+    const readme = read("README.md");
+    expect(readme).toContain("> AI should help you become a better developer");
+    expect(readme).toContain("## Prerequisites");
+    expect(readme).toContain("## How to Use");
+    expect(readme).toContain("## How to Contribute");
+    expect(readme.split("\n").length).toBeLessThan(80);
   });
 
   test("community listing draft explicitly targets V2 and matches current contribution format", () => {

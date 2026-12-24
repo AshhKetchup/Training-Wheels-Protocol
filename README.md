@@ -14,14 +14,10 @@ An **OpenCode V2** plugin for learning by building real features: small challeng
 ## Install
 
 ```sh
-opencode plugin add opencode-training-wheels@beta
-```
-
-Or install the GitHub release:
-
-```sh
 opencode plugin add 'github:AshhKetchup/Training-Wheels-Protocol#v0.1.0-beta.1'
 ```
+
+See the [publishing guide](https://github.com/AshhKetchup/Training-Wheels-Protocol/blob/main/release/PUBLISHING.md) for npm beta installation once registry publication is complete.
 
 ## How to Use
 

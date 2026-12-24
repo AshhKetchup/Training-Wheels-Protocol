@@ -2,6 +2,8 @@
 
 First public beta for **OpenCode V2**, tested with the 2.2.7 plugin SDK. Requires cmux and Neovim for the shared-editor workflow; this is not a claim of Linux/Windows editor support.
 
+**Distribution status:** the GitHub release and attached package are available. npm registry publication is pending 2FA-approved publishing credentials; use the GitHub installation below for now.
+
 ## Highlights
 
 - Small real-project challenges with learning objectives, acceptance criteria, and architecture context.
