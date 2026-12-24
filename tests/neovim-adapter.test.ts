@@ -8,6 +8,7 @@ import {
   encodeMsgpack,
   MsgpackExt,
   MsgpackStreamDecoder,
+  MsgpackRpcClient,
 } from "../src/server/adapters/msgpack.js";
 import { buildShortSocketPath, NeovimAdapter } from "../src/server/adapters/neovim.js";
 
@@ -24,6 +25,7 @@ interface MockNeovimState {
   clearedNamespaces: number;
   echoes: string[];
   winbars: string[];
+  luaCalls: unknown[][];
 }
 
 async function startMockNeovimServer(socketPath: string): Promise<{
@@ -43,6 +45,7 @@ async function startMockNeovimServer(socketPath: string): Promise<{
     clearedNamespaces: 0,
     echoes: [],
     winbars: [],
+    luaCalls: [],
   };
 
   const bufIdToPath = new Map<number, string>();
@@ -73,6 +76,10 @@ async function startMockNeovimServer(socketPath: string): Promise<{
 
         try {
           switch (method) {
+            case "nvim_exec_lua":
+              state.luaCalls.push(params);
+              result = String(params[0]).includes("termopen") ? { job: 10, buffer: 20 } : { exitCode: 0, output: "1 pass\n0 fail" };
+              break;
             case "nvim_get_mode":
               result = { mode: state.mode, blocking: state.blocking };
               break;
@@ -369,6 +376,31 @@ describe("NeovimAdapter", () => {
     const afterRevert = await adapter.readFile("src/logout.ts");
     expect(afterRevert.existed).toBe(false);
   });
+
+  test("runs checks in a terminal split using separate Lua arguments without editing or saving the source", async () => {
+    await adapter.openFile("src/auth.ts");
+    const source = state.currentFile;
+    state.buffers.set(source, ["// unsaved learner implementation"]);
+    const writes = state.setLinesCalls;
+    const result = await adapter.runVerification('bun test "tests/auth test.ts"');
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain("1 pass");
+    expect(state.luaCalls).toHaveLength(2);
+    expect(state.luaCalls[0]![1]).toEqual(['bun test "tests/auth test.ts"', tmpDir]);
+    expect(state.luaCalls[0]![0]).toContain("botright 8new");
+    expect(state.luaCalls[0]![0]).not.toContain('bun test "tests/auth test.ts"');
+    expect(state.buffers.get(source)).toEqual(["// unsaved learner implementation"]);
+    expect(state.setLinesCalls).toBe(writes);
+    expect(state.commands).not.toContain("silent write");
+  });
+
+  test("does not run checks while the learner is typing or for shell-mutating commands", async () => {
+    state.mode = "i";
+    await expect(adapter.runVerification("bun test")).rejects.toThrow(/mode/);
+    state.mode = "n";
+    await expect(adapter.runVerification("bun test; rm source.ts")).rejects.toThrow(/supported/);
+    expect(state.luaCalls).toHaveLength(0);
+  });
 });
 
 describe("NeovimAdapter live headless integration (if nvim installed)", () => {
@@ -405,6 +437,31 @@ describe("NeovimAdapter live headless integration (if nvim installed)", () => {
 
       const disk = await fs.readFile(path.join(dir, "demo.html"), "utf8");
       expect(disk).toContain("Streamed live!");
+
+      const testFile = path.join(dir, "saved.test.ts");
+      const savedTest = 'import { test, expect } from "bun:test"; test("saved disk version", () => expect(1).toBe(1));\n';
+      await fs.writeFile(testFile, savedTest);
+      await liveAdapter.openFile("saved.test.ts");
+      const rpc = new MsgpackRpcClient(sock);
+      try { await rpc.request("nvim_buf_set_lines", [0, 0, -1, false, ['throw new Error("unsaved learner code");']]); }
+      finally { await rpc.close(); }
+      expect((await liveAdapter.readFile("saved.test.ts")).source).toBe("buffer");
+      const verification = await liveAdapter.runVerification("bun test saved.test.ts");
+      expect(verification.exitCode).toBe(0);
+      expect(verification.output).toContain("1 pass");
+      expect((await liveAdapter.readFile("saved.test.ts")).content).toContain("unsaved learner code");
+      const inspect = new MsgpackRpcClient(sock);
+      try {
+        const source = await inspect.request<{ lines: string[]; modified: boolean }>("nvim_exec_lua", [
+          "local file = ...; local buf = vim.fn.bufnr(file); return { lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false), modified = vim.bo[buf].modified }",
+          [testFile],
+        ]);
+        expect(source.lines.join("\n")).toContain("unsaved learner code");
+        expect(source.modified).toBe(true);
+      } finally { await inspect.close(); }
+      expect(await fs.readFile(testFile, "utf8")).toBe(savedTest);
+      await liveAdapter.saveFile("saved.test.ts");
+      expect(await fs.readFile(testFile, "utf8")).toContain("unsaved learner code");
 
       await liveAdapter.clearHighlights("demo.html");
       const exited = new Promise<number | null>((resolve) => {

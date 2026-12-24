@@ -9,6 +9,7 @@ import {
 import { syncSessionInstructions } from "./server/commands.js";
 import { TrainingProtocolEngine } from "./server/protocol.js";
 import { registerTrainingTools } from "./server/tools.js";
+import type { LearningQuestionKind } from "./shared/learning.js";
 
 const BLOCKED_DIRECT_WRITE_TOOLS = new Set(["edit", "write", "patch"]);
 
@@ -62,6 +63,36 @@ export function createTrainingWheelsServerPlugin(options?: {
           });
 
       const rpcRegistration = await ctx.rpc.register(TrainingWheelsRpc, {
+        request_hint: async (raw, rpcCtx) => {
+          const { sessionID } = raw as { sessionID: string };
+          try { return await engine.requestHint(sessionID); }
+          catch (error) { return rpcCtx.error("invalid_state", String(error), { sessionID, reason: String(error) }); }
+        },
+        retry_attempt: async (raw, rpcCtx) => {
+          const { sessionID } = raw as { sessionID: string };
+          try { return { state: await engine.retryAttempt(sessionID) }; }
+          catch (error) { return rpcCtx.error("invalid_state", String(error), { sessionID, reason: String(error) }); }
+        },
+        use_agent_solution: async (raw, rpcCtx) => {
+          const { sessionID } = raw as { sessionID: string };
+          try { return await engine.useAgentSolution(sessionID); }
+          catch (error) { return rpcCtx.error("invalid_state", String(error), { sessionID, reason: String(error) }); }
+        },
+        keep_implementation: async (raw, rpcCtx) => {
+          const { sessionID } = raw as { sessionID: string };
+          try { return { state: await engine.keepImplementation(sessionID) }; }
+          catch (error) { return rpcCtx.error("invalid_state", String(error), { sessionID, reason: String(error) }); }
+        },
+        prepare_verification: async (raw, rpcCtx) => {
+          const { sessionID } = raw as { sessionID: string };
+          try { return await engine.prepareVerification(sessionID); }
+          catch (error) { return rpcCtx.error("invalid_state", String(error), { sessionID, reason: String(error) }); }
+        },
+        submit_learning_answer: async (raw, rpcCtx) => {
+          const { sessionID, kind, answer, cellIndex } = raw as { sessionID: string; kind: LearningQuestionKind; answer: string; cellIndex?: number };
+          try { return await engine.submitLearningAnswer(sessionID, kind, answer, cellIndex); }
+          catch (error) { return rpcCtx.error("invalid_state", String(error), { sessionID, reason: String(error) }); }
+        },
         start: async (raw, rpcCtx) => {
           const input = raw as RpcStartInput;
           try {
@@ -165,6 +196,8 @@ export function createTrainingWheelsServerPlugin(options?: {
         }
 
         if (event.tool === "shell") {
+          const state = engine.getState(event.sessionID);
+          if (state?.cells[state.currentCellIndex]?.status === "agent_checking") throw new Error("Use training_run_visible_command for the learner-requested verification; no hidden shell commands.");
           const cmd =
             typeof (event.input as { command?: unknown })?.command === "string"
               ? (event.input as { command: string }).command

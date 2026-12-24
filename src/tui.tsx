@@ -9,6 +9,7 @@ import {
   type RpcNullableStateOutput,
   type RpcReviewOutput,
   type RpcStateOutput,
+  type RpcLearningActionOutput,
 } from "./rpc.js";
 import {
   formatRpcError,
@@ -22,6 +23,7 @@ import {
   TrainingReviewPanel,
   type PanelActionItem,
 } from "./ui/review-panel.js";
+import { questionFor, type LearningQuestionKind } from "./shared/learning.js";
 
 export { formatRpcError };
 
@@ -122,6 +124,91 @@ export default Plugin.define({
       const location = getLocation();
       try {
         switch (action) {
+          case "hint": {
+            const res = await rpc.request_hint({ sessionID }, { location }) as RpcLearningActionOutput;
+            setSessionState(sessionID, res.state);
+            await context.ui.dialog.alert({ title: "Progressive hint", message: res.hint ?? "Hint revealed in the panel." });
+            return;
+          }
+          case "retry_attempt": {
+            const res = await rpc.retry_attempt({ sessionID }, { location }) as RpcLearningActionOutput;
+            setSessionState(sessionID, res.state);
+            return;
+          }
+          case "keep_implementation": {
+            const res = await rpc.keep_implementation({ sessionID }, { location }) as RpcLearningActionOutput;
+            setSessionState(sessionID, res.state);
+            return;
+          }
+          case "use_agent_solution": {
+            const res = await rpc.use_agent_solution({ sessionID }, { location }) as RpcLearningActionOutput;
+            setSessionState(sessionID, res.state);
+            await sendPromptToSession(sessionID, res.promptText);
+            return;
+          }
+          case "predict":
+          case "explain_back":
+          case "transfer": {
+            const state = getSessionState(sessionID);
+            if (!state) return;
+            const kind: LearningQuestionKind = action === "predict" ? "prediction" : action === "explain_back" ? "explanation" : "transfer";
+            const eligible = state.cells.filter((cell) => cell.learning && (kind === "prediction"
+              ? cell.index === state.currentCellIndex
+              : ["awaiting_revision", "awaiting_decision", "accepted"].includes(cell.status)));
+            let cell = eligible.find((candidate) => candidate.index === state.currentCellIndex);
+            if (kind !== "prediction" && eligible.length > 1) {
+              const index = await context.ui.dialog.select<number>({
+                title: "Choose a learning cell",
+                options: eligible.map((candidate) => ({ title: `${candidate.index + 1}. ${candidate.title}`, value: candidate.index })),
+              });
+              if (index === undefined) return;
+              cell = eligible.find((candidate) => candidate.index === index);
+            }
+            cell ??= eligible[0];
+            if (!cell?.learning) return;
+            const answer = await context.ui.dialog.prompt({
+              title: kind === "transfer" ? "Transfer exercise — your code/pseudocode" : kind === "prediction" ? "Predict before running" : "Explain it back",
+              description: `${questionFor(cell.learning, kind)}${kind === "transfer" ? " Submit your own code/pseudocode and any check evidence; this does not overwrite your accepted code." : ""}`,
+              placeholder: "Your answer (optional; cancel to skip)",
+            });
+            if (!answer?.trim()) return;
+            const res = await rpc.submit_learning_answer({ sessionID, kind, answer, cellIndex: cell.index }, { location }) as RpcLearningActionOutput;
+            setSessionState(sessionID, res.state);
+            await sendPromptToSession(sessionID, res.promptText);
+            return;
+          }
+          case "verify": {
+            const cell = getCurrentCell(getSessionState(sessionID));
+            if (!cell?.learning) return;
+            if (!cell.learningProgress?.answers.some((answer) => answer.kind === "prediction")) {
+              const choice = await context.ui.dialog.select<string>({
+                title: "Predict the result before running?",
+                options: [
+                  { title: "Make a prediction first", value: "predict", description: cell.learning.predictionQuestion },
+                  { title: "Run without a prediction", value: "run", description: "Learning checkpoints are optional" },
+                ],
+              });
+              if (!choice) return;
+              if (choice === "predict") { await handleAction(sessionID, "predict"); return; }
+            }
+            const res = await rpc.prepare_verification({ sessionID }, { location }) as RpcLearningActionOutput;
+            setSessionState(sessionID, res.state);
+            await sendPromptToSession(sessionID, res.promptText);
+            return;
+          }
+          case "notebook": {
+            const entries = getSessionState(sessionID)?.learningNotebook ?? [];
+            const selected = await context.ui.dialog.select<string>({
+              title: "Learning notebook — saved AI feedback",
+              options: [...entries].reverse().map((entry) => ({
+                title: `${entry.cellTitle} · ${entry.kind} · ${entry.score === null ? "not assessed" : `${entry.score}/${entry.assessedOutOf}`}`,
+                value: entry.id, description: `${entry.concepts.join(", ")} · ${entry.hintsUsed} hints`,
+              })),
+            });
+            const entry = entries.find((item) => item.id === selected);
+            if (entry) await context.ui.dialog.alert({ title: `${entry.cellTitle}: ${entry.kind}`, message: `${entry.feedback}${entry.answer ? `\n\nYour response:\n${entry.answer}` : ""}\n\nHints used: ${entry.hintsUsed}. Agent solution viewed: ${entry.solutionViewed}. AI feedback, not proof of mastery.` });
+            return;
+          }
           case "try_yourself": {
             const res = (await rpc.choose_mode(
               { sessionID, mode: "human" },
@@ -130,7 +217,7 @@ export default Plugin.define({
             setSessionState(sessionID, res.state);
             context.ui.toast.show({
               title: "Your turn",
-              message: "Write code or pseudocode in the right-side editor, then press [r] to review.",
+              message: "Write code/pseudocode in the right-side editor. [h] Hint · [r] Scored feedback (no rewrite).",
               variant: "info",
             });
             return;
@@ -349,7 +436,7 @@ export default Plugin.define({
       if (
         data.state.active &&
         activeSession === data.sessionID &&
-        (cell?.status === "awaiting_choice" || cell?.status === "awaiting_decision")
+        (cell?.status === "awaiting_choice" || cell?.status === "awaiting_decision" || cell?.status === "awaiting_revision")
       ) {
         context.ui.panel.open(TRAINING_PANEL_NAME);
       }

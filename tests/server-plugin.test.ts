@@ -7,6 +7,7 @@ import { createTrainingWheelsServerPlugin, looksLikeMutatingShellCommand } from 
 import { CmuxAdapter } from "../src/server/adapters/cmux.js";
 import { HelixAdapter } from "../src/server/adapters/helix.js";
 import { TrainingProtocolEngine } from "../src/server/protocol.js";
+import { learningPlan } from "./fixtures/learning.js";
 
 function createMockPluginContext(directory: string) {
   const tools = new Map<string, any>();
@@ -136,6 +137,9 @@ describe("server plugin integration", () => {
       "training_get_state",
       "training_open_cell",
       "training_plan_cells",
+      "training_record_assessment",
+      "training_record_learning_feedback",
+      "training_record_verification",
       "training_run_visible_command",
       "training_write_cell_code",
     ]);
@@ -177,7 +181,7 @@ describe("server plugin integration", () => {
     await mock.tools.get("training_plan_cells").execute(
       {
         task: "Add login",
-        cells: [{ title: "Write login", goal: "Validate user", targetFile: "src/auth.ts" }],
+        cells: [{ title: "Write login", goal: "Validate user", targetFile: "src/auth.ts", learning: learningPlan }],
       },
       { sessionID: "ses_a" },
     );

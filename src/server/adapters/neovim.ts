@@ -7,6 +7,7 @@ import { shellQuote } from "./cmux.js";
 import { buildStreamSteps, computeLineDiff, splitLines } from "./diff.js";
 import type { EditorAdapter, EditorReadResult, WriteFileOptions } from "./editor.js";
 import { MsgpackRpcClient, type MsgpackValue } from "./msgpack.js";
+import { isVerificationCommand } from "../../shared/learning.js";
 
 export interface NeovimAdapterOptions {
   readonly workspaceRoot: string;
@@ -40,6 +41,19 @@ function linesToContent(lines: readonly string[]): string {
   return `${lines.join("\n")}\n`;
 }
 
+async function canonicalFilePath(filePath: string): Promise<string> {
+  let ancestor = path.resolve(filePath);
+  const missing: string[] = [];
+  while (true) {
+    try { return path.join(await fs.realpath(ancestor), ...missing); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || path.dirname(ancestor) === ancestor) throw error;
+      missing.unshift(path.basename(ancestor));
+      ancestor = path.dirname(ancestor);
+    }
+  }
+}
+
 function normalizeWriteOptions(options?: WriteFileOptions | number): WriteFileOptions {
   if (typeof options === "number") return { targetLine: options };
   return options ?? {};
@@ -64,6 +78,7 @@ export class NeovimAdapter implements EditorAdapter {
   private readonly rpc: MsgpackRpcClient;
   private diffNamespaceId: number | null = null;
   private highlightsInitialized = false;
+  private connectedOnce = false;
 
   constructor(options: NeovimAdapterOptions) {
     this.workspaceRoot = path.resolve(options.workspaceRoot);
@@ -85,6 +100,7 @@ export class NeovimAdapter implements EditorAdapter {
   async isConnected(): Promise<boolean> {
     try {
       await this.rpc.request("nvim_get_mode");
+      this.connectedOnce = true;
       return true;
     } catch {
       return false;
@@ -157,13 +173,14 @@ export class NeovimAdapter implements EditorAdapter {
   }
 
   private async findLoadedBuffer(absPath: string): Promise<MsgpackValue | undefined> {
+    const canonicalTarget = await canonicalFilePath(absPath);
     const buffers = await this.rpc.request<MsgpackValue[]>("nvim_list_bufs");
     if (!Array.isArray(buffers)) return undefined;
     for (const buf of buffers) {
       const loaded = await this.rpc.request<boolean>("nvim_buf_is_loaded", [buf]);
       if (!loaded) continue;
       const name = await this.rpc.request<string>("nvim_buf_get_name", [buf]);
-      if (typeof name === "string" && name.length > 0 && path.resolve(name) === absPath) {
+      if (typeof name === "string" && name.length > 0 && await canonicalFilePath(name) === canonicalTarget) {
         return buf;
       }
     }
@@ -441,6 +458,52 @@ export class NeovimAdapter implements EditorAdapter {
     } finally {
       await this.close();
     }
+  }
+
+  async runVerification(command: string): Promise<{ exitCode: number | null; output: string }> {
+    if (!isVerificationCommand(command)) throw new Error("Use a single supported verification command.");
+    await this.ensureSafeModeForAgent();
+    // Arguments are passed separately to Lua, never interpolated into executable editor code.
+    const started = await this.rpc.request<{ job: number; buffer: number }>("nvim_exec_lua", [
+      `local command, cwd = ...
+       local origin = vim.api.nvim_get_current_win()
+       vim.cmd('botright 8new')
+       local buffer = vim.api.nvim_get_current_buf()
+       vim.bo[buffer].bufhidden = 'hide'
+       local job = vim.fn.termopen(command, { cwd = cwd })
+       if vim.api.nvim_win_is_valid(origin) then vim.api.nvim_set_current_win(origin) end
+       return { job = job, buffer = buffer }`,
+      [command, this.workspaceRoot],
+    ]);
+    if (!(started.job > 0)) throw new Error("Neovim could not start the verification command.");
+    const deadline = Date.now() + 30_000;
+    while (true) {
+      const result = await this.rpc.request<{ exitCode: number; output: string }>("nvim_exec_lua", [
+        `local job, buffer = ...
+         local code = vim.fn.jobwait({job}, 500)[1]
+         local lines = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
+         return { exitCode = code, output = table.concat(lines, '\\n') }`,
+        [started.job, started.buffer],
+      ]);
+      if (result.exitCode >= 0) return { exitCode: result.exitCode, output: String(result.output).slice(-4000) };
+      if (Date.now() >= deadline || result.exitCode !== -1) return { exitCode: null, output: String(result.output).slice(-4000) };
+    }
+  }
+
+  async saveFile(relativePath: string): Promise<void> {
+    if (!(await this.isConnected())) {
+      if (this.connectedOnce) throw new Error("Reconnect Neovim before accepting unsaved work.");
+      return; // Disk-only fallback has no live buffer to persist.
+    }
+    await this.ensureSafeModeForAgent();
+    const { abs } = normalizeRelative(this.workspaceRoot, relativePath);
+    const buffer = await this.findLoadedBuffer(abs);
+    if (buffer === undefined) return; // Already-saved files need no buffer write.
+    await this.rpc.request("nvim_exec_lua", [
+      `local file = ...; local buffer = vim.fn.bufnr(file)
+       if buffer >= 0 then vim.api.nvim_buf_call(buffer, function() vim.cmd('write') end) end`,
+      [await canonicalFilePath(abs)],
+    ]);
   }
 
   async close(): Promise<void> {

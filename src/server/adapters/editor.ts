@@ -32,6 +32,10 @@ export interface EditorAdapter {
   clearHighlights(relativePath?: string): Promise<void>;
   announce(message: string): Promise<void>;
   revertFile(snapshot: FileSnapshot): Promise<void>;
+  /** Run a check in a visible terminal split, without saving or editing source buffers. */
+  runVerification?(command: string): Promise<{ exitCode: number | null; output: string }>;
+  /** Persist an existing learner buffer only after explicit acceptance, without replacing its contents. */
+  saveFile?(relativePath: string): Promise<void>;
   quit(): Promise<void>;
   close(): Promise<void>;
 }

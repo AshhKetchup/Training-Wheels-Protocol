@@ -79,11 +79,17 @@ describe("TrainingWheelsRpc", () => {
       "choose_mode",
       "decide_cell",
       "give_control_back",
+      "keep_implementation",
+      "prepare_verification",
+      "request_hint",
+      "retry_attempt",
       "review_and_update",
       "start",
       "status",
       "stop",
+      "submit_learning_answer",
       "take_control",
+      "use_agent_solution",
     ]);
     expect(Object.keys(TrainingWheelsRpc.events).sort()).toEqual([
       "activity",

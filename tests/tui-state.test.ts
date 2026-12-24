@@ -5,6 +5,7 @@ import {
   formatFooterStatus,
   getAvailableActions,
 } from "../src/ui/review-panel.js";
+import { learningPlan } from "./fixtures/learning.js";
 
 function makeState(
   overrides: Partial<TrainingSessionState> = {},
@@ -42,6 +43,9 @@ describe("review panel helpers", () => {
     expect(formatCellStatusBadge("awaiting_choice")).toBe("[?]");
     expect(formatCellStatusBadge("human_attempt")).toBe("[YOU]");
     expect(formatCellStatusBadge("agent_writing")).toBe("[...]");
+    expect(formatCellStatusBadge("agent_reviewing")).toBe("[SCORE]");
+    expect(formatCellStatusBadge("agent_checking")).toBe("[TEST]");
+    expect(formatCellStatusBadge("awaiting_revision")).toBe("[FEEDBACK]");
     expect(formatCellStatusBadge("awaiting_decision")).toBe("[REV]");
     expect(formatCellStatusBadge("accepted")).toBe("[x]");
   });
@@ -80,6 +84,18 @@ describe("review panel helpers", () => {
       "take_control",
       "stop",
     ]);
+  });
+
+  test("exposes hints, optional checkpoints, and explicit post-review decisions without write-bypass actions", () => {
+    const cell = { ...makeState().cells[0]!, learning: learningPlan };
+    const attempt = makeState({ control: "human", cells: [{ ...cell, status: "human_attempt" }] });
+    expect(getAvailableActions(attempt).map((action) => action.id)).toEqual(["review_and_update", "hint", "predict", "verify", "stop"]);
+    const feedback = makeState({ control: "human", cells: [{ ...cell, status: "awaiting_revision" }] });
+    const ids = getAvailableActions(feedback).map((action) => action.id);
+    expect(ids).toEqual(["retry_attempt", "keep_implementation", "use_agent_solution", "hint", "predict", "verify", "explain_back", "transfer", "stop"]);
+    expect(ids).not.toContain("give_back");
+    const completed = makeState({ completed: true, cells: [{ ...cell, status: "accepted" }] });
+    expect(getAvailableActions(completed).map((action) => action.id)).toEqual(["explain_back", "transfer", "stop"]);
   });
 });
 

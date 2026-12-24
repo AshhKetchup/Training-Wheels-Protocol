@@ -112,11 +112,12 @@ export function registerRoutes(app) {
 
             <article class="card">
               <span class="step-num">03</span>
-              <h3>Review &amp; Update (State C)</h3>
+              <h3>Scored Feedback Before Rewriting</h3>
               <p>
-                Press <code>[r] Review and update the code</code>. The plugin reads your live
-                Neovim buffer (even unsaved), saves your attempt in history, explains what worked
-                and what was missing, and writes the clean code visibly.
+                Press <code>[r] Review my implementation</code>. Your live Neovim attempt
+                (even unsaved) is preserved and scored: correctness 40, edge cases 20,
+                readability 20, testing 20. Retry, keep your code, or explicitly request
+                an agent solution. Your implementation is not automatically replaced.
               </p>
             </article>
 
@@ -150,10 +151,13 @@ export function registerRoutes(app) {
                 2. Try Yourself (State B)
               </button>
               <button type="button" class="demo-tab" data-demo-stage="review" role="tab" aria-selected="false">
-                3. Review &amp; Write (State C)
+                3. Scored Feedback
+              </button>
+              <button type="button" class="demo-tab" data-demo-stage="solution" role="tab" aria-selected="false">
+                4. Request Solution (State C)
               </button>
               <button type="button" class="demo-tab" data-demo-stage="reject" role="tab" aria-selected="false">
-                4. Reject → Rollback
+                5. Reject → Rollback
               </button>
             </div>
 
@@ -243,30 +247,30 @@ export interface Credentials {
                 <tbody>
                   <tr>
                     <td><code>/training-wheels-protocol &lt;task&gt;</code></td>
-                    <td>Start protocol &amp; open right-side editor pane (alias: <code>/twp</code>)</td>
+                    <td>Start protocol &amp; open right-side editor pane</td>
                   </tr>
                   <tr>
-                    <td><code>/twp --editor nvim &lt;task&gt;</code></td>
+                    <td><code>/training-wheels-protocol --editor nvim &lt;task&gt;</code></td>
                     <td>Explicitly select editor (<code>neovim</code> or <code>helix</code>)</td>
                   </tr>
                   <tr>
-                    <td><code>/twp panel</code></td>
+                    <td><code>/training-wheels-protocol panel</code></td>
                     <td>Open or focus the notebook review panel</td>
                   </tr>
                   <tr>
-                    <td><code>/twp status</code></td>
+                    <td><code>/training-wheels-protocol status</code></td>
                     <td>Display current cell progress and control owner</td>
                   </tr>
                   <tr>
-                    <td><code>/twp take-control</code></td>
+                    <td><code>/training-wheels-protocol take-control</code></td>
                     <td>Pause agent writes and drive the right-side editor</td>
                   </tr>
                   <tr>
-                    <td><code>/twp give-back [note]</code></td>
+                    <td><code>/training-wheels-protocol give-back [note]</code></td>
                     <td>Resync live Neovim buffer and return control to agent</td>
                   </tr>
                   <tr>
-                    <td><code>/twp stop</code></td>
+                    <td><code>/training-wheels-protocol stop</code></td>
                     <td>Exit Training Wheels mode and re-enable normal tools</td>
                   </tr>
                 </tbody>
@@ -284,8 +288,13 @@ export interface Credentials {
                 </thead>
                 <tbody>
                   <tr><td><code>1</code></td><td>Try it yourself (switch to human control)</td></tr>
-                  <tr><td><code>2</code></td><td>Let agent do this</td></tr>
-                  <tr><td><code>r</code></td><td>Review and update the code</td></tr>
+                  <tr><td><code>2</code></td><td>Let agent do this / Explicitly request solution after feedback</td></tr>
+                  <tr><td><code>r</code></td><td>Get scored feedback / Retry your implementation</td></tr>
+                  <tr><td><code>k</code></td><td>Keep your implementation after feedback</td></tr>
+                  <tr><td><code>h</code></td><td>Reveal the next concept, location, or pseudocode hint</td></tr>
+                  <tr><td><code>p</code> / <code>v</code></td><td>Predict the result / Run checks on saved disk content</td></tr>
+                  <tr><td><code>e</code> / <code>d</code></td><td>Explain it back / Submit a related transfer exercise</td></tr>
+                  <tr><td><code>n</code></td><td>Browse your local learning notebook</td></tr>
                   <tr><td><code>a</code></td><td>Accept cell &amp; move to next cell</td></tr>
                   <tr><td><code>x</code></td><td>Reject cell &amp; roll back to State A</td></tr>
                   <tr><td><code>t</code> / <code>g</code></td><td>Take control / Give control back</td></tr>
@@ -294,6 +303,19 @@ export interface Credentials {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-alt">
+        <div class="container">
+          <h2>Practice Understanding, Not Just Acceptance</h2>
+          <p class="section-intro">Small real-project challenges include objectives, acceptance criteria, architecture context, progressive hints, and up to two optional reference sections. Watching an agent solution is not evidence of mastery.</p>
+          <div class="card-grid">
+            <article class="card"><h3>Feedback You Can Act On</h3><p>Scores include concrete evidence, strengths, missing cases, and the smallest next correction. Unknown criteria are unassessed, not invented points. Hints are tracked without automatic deductions.</p></article>
+            <article class="card"><h3>Predict, Explain, Transfer</h3><p>Optional prediction, explain-back, and related code/pseudocode exercises receive 0–10 AI feedback. Practice on accepted cells without changing their implementation.</p></article>
+            <article class="card"><h3>Checks Without Rewrites</h3><p>Neovim checks run in a visible terminal split and test saved disk content. Unsaved source buffers remain untouched. A pass requires an observed completed exit status; incomplete checks are not reported as passed.</p></article>
+            <article class="card"><h3>A Personal Learning Notebook</h3><p>Feedback, hints, observations, and reflections are saved locally in <code>.training-wheels/learning/</code>. Ignore that directory in your practice project. Support recommendations use prior evidence, not a mastery certificate.</p></article>
           </div>
         </div>
       </section>
@@ -331,7 +353,7 @@ export interface Credentials {
               </tr>
               <tr>
                 <td><code>src/server/tools.ts</code></td>
-                <td>Model tools: <code>training_plan_cells</code>, <code>training_open_cell</code>, <code>training_write_cell_code</code>, <code>training_run_visible_command</code>, <code>training_get_state</code>.</td>
+                <td>Planning/editor tools plus <code>training_record_assessment</code>, <code>training_record_learning_feedback</code>, and <code>training_record_verification</code>.</td>
               </tr>
               <tr>
                 <td><code>src/server/adapters/cmux.ts</code></td>

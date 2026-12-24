@@ -1,3 +1,5 @@
+import type { AttemptAssessment, CellLearningPlan, CellLearningProgress, LearningNotebookEntry } from "./learning.js";
+
 export type ControlOwner = "agent" | "human";
 
 export type EditorKind = "neovim" | "helix";
@@ -7,6 +9,9 @@ export type CellStatus =
   | "awaiting_choice"
   | "human_attempt"
   | "agent_writing"
+  | "agent_reviewing"
+  | "awaiting_revision"
+  | "agent_checking"
   | "awaiting_decision"
   | "accepted";
 
@@ -26,6 +31,9 @@ export interface AttemptRecord {
   readonly capturedAt: number;
   readonly files: readonly FileSnapshot[];
   readonly diffSummary: string;
+  readonly hintsUsed?: number;
+  readonly solutionViewed?: boolean;
+  readonly assessment?: AttemptAssessment;
 }
 
 export interface CellDraft {
@@ -33,6 +41,7 @@ export interface CellDraft {
   readonly goal: string;
   readonly targetFile: string;
   readonly targetLine?: number;
+  readonly learning?: CellLearningPlan;
 }
 
 export interface TrainingCell {
@@ -51,6 +60,8 @@ export interface TrainingCell {
   readonly feedbackHistory: readonly string[];
   readonly agentExplanation?: string;
   readonly reviewNotes?: string;
+  readonly learning?: CellLearningPlan;
+  readonly learningProgress?: CellLearningProgress;
 }
 
 export interface CmuxBinding {
@@ -75,6 +86,8 @@ export interface TrainingSessionState {
   readonly editorSocket?: string;
   readonly lastError?: string;
   readonly updatedAt: number;
+  readonly learningNotebook?: readonly LearningNotebookEntry[];
+  readonly notebookWarning?: string;
 }
 
 export type ProtocolSubcommand =

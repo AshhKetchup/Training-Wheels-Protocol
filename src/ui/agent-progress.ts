@@ -75,6 +75,8 @@ export function getAgentProgress(
         : text.trim()
           ? "Responding"
           : "Working — waiting for model output";
+    if (!activeTool && !text.trim() && cell?.status === "agent_reviewing") label = "Reviewing your implementation";
+    if (!activeTool && !text.trim() && cell?.status === "agent_checking") label = "Running verification checks";
   }
   if (waitingForPermission) {
     busy = false;
@@ -89,6 +91,10 @@ export function getAgentProgress(
   if (state.control === "human") {
     busy = false;
     label = "You are driving — agent writes paused";
+  }
+  if (cell?.status === "awaiting_revision") {
+    busy = false;
+    label = "Feedback ready — [r] Retry / [k] Keep / [2] Agent solution";
   }
   if (state.completed) {
     busy = false;

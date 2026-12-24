@@ -19,7 +19,7 @@ export interface Credentials {
     title: "Cell 1: Your turn in Neovim",
     explanation:
       "Agent input is paused. Write real code, partial code, or plain pseudocode directly in src/auth.ts on the right. You don't even have to :w before reviewing.",
-    actions: "Available actions: [r] Review and update the code",
+    actions: "Available actions: [h] Hint · [p] Predict · [v] Run checks · [r] Scored feedback",
     fileLabel: "src/auth.ts — State B (learner attempt)",
     code: `export interface Credentials {
   email: string;
@@ -32,11 +32,29 @@ export interface Credentials {
 // return session token or throw InvalidCredentials`,
   },
   review: {
+    driver: "DRIVER: YOU (FEEDBACK READY)",
+    isHuman: true,
+    title: "Cell 1: Scored feedback — implementation unchanged",
+    explanation:
+      "Illustrative AI score: 58/80 (provisional; testing not assessed). Strength: clear early guard. Improve: check invalid input types. Next step: add a string type check. Your captured attempt remains unchanged; hints do not automatically reduce the score.",
+    actions: "Available actions: [r] Retry · [k] Keep my implementation · [2] Show agent solution",
+    fileLabel: "src/auth.ts — State B (preserved learner attempt)",
+    code: `export interface Credentials {
+  email: string;
+  password: string;
+}
+
+// pseudocode:
+// check email and password are not empty
+// look up user by email and verify password hash
+// return session token or throw InvalidCredentials`,
+  },
+  solution: {
     driver: "DRIVER: AGENT (AWAITING DECISION)",
     isHuman: false,
-    title: "Cell 1: Reviewed & updated visibly",
+    title: "Cell 1: Explicitly requested agent solution",
     explanation:
-      "Review: Your pseudocode caught the empty-input guard and hash check. Added email trimming, explicit error handling, and TypeScript return types, then updated the live Neovim buffer.",
+      "After you explicitly request the agent solution, the agent writes visibly and explains its corrections. The earlier learner score remains unchanged: the agent solution is not graded as your work.",
     actions: "Available actions: [a] Accept · [x] Reject",
     fileLabel: "src/auth.ts — State C (agent implementation)",
     code: `export interface Credentials {

@@ -25,9 +25,34 @@ const errorPayloadSchema = {
   additionalProperties: false,
 } as const;
 
+const learningAction = {
+  input: { type: "object", properties: { sessionID: { type: "string" } }, required: ["sessionID"], additionalProperties: false },
+  output: {
+    type: "object", properties: { state: sessionStateSchema, promptText: { type: "string" }, hint: { type: "string" } },
+    required: ["state"], additionalProperties: false,
+  },
+  errors: { invalid_state: errorPayloadSchema },
+} as const;
+
 export const TrainingWheelsRpc = Rpc.define({
   id: "training-wheels",
   methods: {
+    request_hint: learningAction,
+    retry_attempt: learningAction,
+    use_agent_solution: learningAction,
+    keep_implementation: learningAction,
+    prepare_verification: learningAction,
+    submit_learning_answer: {
+      ...learningAction,
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" }, kind: { type: "string", enum: ["prediction", "explanation", "transfer"] },
+          answer: { type: "string", minLength: 1, maxLength: 4000 }, cellIndex: { type: "integer", minimum: 0 },
+        },
+        required: ["sessionID", "kind", "answer"], additionalProperties: false,
+      },
+    },
     start: {
       input: {
         type: "object",
@@ -289,4 +314,10 @@ export interface RpcGiveControlBackOutput {
   readonly state: TrainingSessionState;
   readonly resyncSummary: string;
   readonly promptText: string;
+}
+
+export interface RpcLearningActionOutput {
+  readonly state: TrainingSessionState;
+  readonly promptText?: string;
+  readonly hint?: string;
 }
