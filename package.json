@@ -12,7 +12,15 @@
   "bugs": {
     "url": "https://github.com/AshhKetchup/Training-Wheels-Protocol/issues"
   },
-  "keywords": ["opencode", "opencode-plugin", "learning", "mentoring", "training-wheels", "cmux", "neovim"],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "learning",
+    "mentoring",
+    "training-wheels",
+    "cmux",
+    "neovim"
+  ],
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
@@ -24,11 +32,23 @@
     "./tui": "./src/tui.tsx",
     "./rpc": "./src/rpc.ts"
   },
-  "files": ["src", "tsconfig.json", "LICENSE", "README.md"],
+  "files": [
+    "src",
+    "tsconfig.json",
+    "LICENSE",
+    "README.md"
+  ],
   "scripts": {
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "check": "biome check .",
+    "commit:check": "bun run scripts/check-commits.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "test:package": "bun run scripts/check-package.ts"
+    "test:package": "bun run scripts/check-package.ts",
+    "release:plan": "bun run scripts/release-ci.ts --dry-run",
+    "release:ci": "bun run scripts/release-ci.ts --publish"
   },
   "dependencies": {
     "@opencode/plugin": "2.2.7"
@@ -39,9 +59,12 @@
     "solid-js": ">=1.9.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@opentui/core": "0.9.19",
     "@opentui/solid": "0.9.19",
     "@types/bun": "latest",
+    "@types/semver": "7.8.0",
+    "semver": "7.8.6",
     "solid-js": "1.9.16",
     "typescript": "^5.8.2"
   }

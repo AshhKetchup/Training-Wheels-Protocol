@@ -78,7 +78,9 @@ async function startMockNeovimServer(socketPath: string): Promise<{
           switch (method) {
             case "nvim_exec_lua":
               state.luaCalls.push(params);
-              result = String(params[0]).includes("termopen") ? { job: 10, buffer: 20 } : { exitCode: 0, output: "1 pass\n0 fail" };
+              result = String(params[0]).includes("termopen")
+                ? { job: 10, buffer: 20 }
+                : { exitCode: 0, output: "1 pass\n0 fail" };
               break;
             case "nvim_get_mode":
               result = { mode: state.mode, blocking: state.blocking };
@@ -128,7 +130,9 @@ async function startMockNeovimServer(socketPath: string): Promise<{
                 if (!state.buffers.has(resolved) || state.buffers.get(resolved)?.join("") === "") {
                   try {
                     const disk = await fs.readFile(resolved, "utf8");
-                    const lines = disk.endsWith("\n") ? disk.slice(0, -1).split("\n") : disk.split("\n");
+                    const lines = disk.endsWith("\n")
+                      ? disk.slice(0, -1).split("\n")
+                      : disk.split("\n");
                     state.buffers.set(resolved, lines);
                   } catch {
                     state.buffers.set(resolved, [""]);
@@ -143,7 +147,9 @@ async function startMockNeovimServer(socketPath: string): Promise<{
                   "utf8",
                 );
               } else if (cmd.startsWith("silent! bwipeout! ")) {
-                const target = path.resolve(cmd.slice("silent! bwipeout! ".length).replaceAll("\\ ", " "));
+                const target = path.resolve(
+                  cmd.slice("silent! bwipeout! ".length).replaceAll("\\ ", " "),
+                );
                 state.buffers.delete(target);
                 const id = pathToBufId.get(target);
                 if (id) {
@@ -173,7 +179,7 @@ async function startMockNeovimServer(socketPath: string): Promise<{
             case "nvim_buf_get_lines": {
               const target =
                 params[0] instanceof MsgpackExt
-                  ? bufIdToPath.get(params[0].data[0]!) ?? state.currentFile
+                  ? (bufIdToPath.get(params[0].data[0]!) ?? state.currentFile)
                   : state.currentFile;
               result = state.buffers.get(target) ?? [];
               break;
@@ -337,9 +343,7 @@ describe("NeovimAdapter", () => {
 
     await adapter.announce("[Training Wheels] Cell 1: 100% done — check %s");
     expect(state.echoes).toEqual([]);
-    expect(state.winbars).toEqual([
-      "%#Title# [Training Wheels] Cell 1: 100%% done — check %%s",
-    ]);
+    expect(state.winbars).toEqual(["%#Title# [Training Wheels] Cell 1: 100%% done — check %%s"]);
   });
 
   test("quit saves and exits Neovim cleanly when in normal mode, and skips qa! in insert mode", async () => {
@@ -403,80 +407,96 @@ describe("NeovimAdapter", () => {
   });
 });
 
-describe("NeovimAdapter live headless integration (if nvim installed)", () => {
-  test("streams edits and applies real extmark highlights in headless nvim", async () => {
-    const nvimBin = "/opt/homebrew/bin/nvim";
-    try {
-      await fs.access(nvimBin);
-    } catch {
-      return;
-    }
+describe("NeovimAdapter live headless integration", () => {
+  const nvimBin = Bun.which("nvim");
+  test.skipIf(!nvimBin)(
+    "streams edits and applies real extmark highlights in headless nvim",
+    async () => {
+      if (!nvimBin) throw new Error("Install Neovim to run the headless integration test.");
 
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tw-live-nvim-"));
-    const sock = path.join(dir, "live.sock");
-    const proc = spawn(nvimBin, ["--headless", "--listen", sock], { stdio: "ignore" });
-    const liveAdapter = new NeovimAdapter({
-      workspaceRoot: dir,
-      sessionID: "ses_live",
-      socketPath: sock,
-      binary: nvimBin,
-      stepDelayMs: 5,
-    });
-
-    try {
-      const ready = await liveAdapter.waitUntilConnected(3_000);
-      expect(ready).toBe(true);
-
-      await liveAdapter.openFile("demo.html", 1);
-      await liveAdapter.announce("[Training Wheels] Cell 1: live headless test");
-      await liveAdapter.writeFile(
-        "demo.html",
-        "<h1>Hello</h1>\n<p>Streamed live!</p>\n<button>Click</button>\n",
-        { previousContent: "", label: "Cell 1" },
-      );
-
-      const disk = await fs.readFile(path.join(dir, "demo.html"), "utf8");
-      expect(disk).toContain("Streamed live!");
-
-      const testFile = path.join(dir, "saved.test.ts");
-      const savedTest = 'import { test, expect } from "bun:test"; test("saved disk version", () => expect(1).toBe(1));\n';
-      await fs.writeFile(testFile, savedTest);
-      await liveAdapter.openFile("saved.test.ts");
-      const rpc = new MsgpackRpcClient(sock);
-      try { await rpc.request("nvim_buf_set_lines", [0, 0, -1, false, ['throw new Error("unsaved learner code");']]); }
-      finally { await rpc.close(); }
-      expect((await liveAdapter.readFile("saved.test.ts")).source).toBe("buffer");
-      const verification = await liveAdapter.runVerification("bun test saved.test.ts");
-      expect(verification.exitCode).toBe(0);
-      expect(verification.output).toContain("1 pass");
-      expect((await liveAdapter.readFile("saved.test.ts")).content).toContain("unsaved learner code");
-      const inspect = new MsgpackRpcClient(sock);
-      try {
-        const source = await inspect.request<{ lines: string[]; modified: boolean }>("nvim_exec_lua", [
-          "local file = ...; local buf = vim.fn.bufnr(file); return { lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false), modified = vim.bo[buf].modified }",
-          [testFile],
-        ]);
-        expect(source.lines.join("\n")).toContain("unsaved learner code");
-        expect(source.modified).toBe(true);
-      } finally { await inspect.close(); }
-      expect(await fs.readFile(testFile, "utf8")).toBe(savedTest);
-      await liveAdapter.saveFile("saved.test.ts");
-      expect(await fs.readFile(testFile, "utf8")).toContain("unsaved learner code");
-
-      await liveAdapter.clearHighlights("demo.html");
-      const exited = new Promise<number | null>((resolve) => {
-        proc.once("exit", (code) => resolve(code));
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tw-live-nvim-"));
+      const sock = path.join(dir, "live.sock");
+      const proc = spawn(nvimBin, ["--headless", "--listen", sock], { stdio: "ignore" });
+      const liveAdapter = new NeovimAdapter({
+        workspaceRoot: dir,
+        sessionID: "ses_live",
+        socketPath: sock,
+        binary: nvimBin,
+        stepDelayMs: 5,
       });
-      await liveAdapter.quit();
-      const exitCode = await Promise.race([
-        exited,
-        new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 3_000)),
-      ]);
-      expect(exitCode).toBe(0);
-    } finally {
-      await liveAdapter.close();
-      if (proc.exitCode === null) proc.kill("SIGKILL");
-      await fs.rm(dir, { recursive: true, force: true });
-    }
-  });
+
+      try {
+        const ready = await liveAdapter.waitUntilConnected(3_000);
+        expect(ready).toBe(true);
+
+        await liveAdapter.openFile("demo.html", 1);
+        await liveAdapter.announce("[Training Wheels] Cell 1: live headless test");
+        await liveAdapter.writeFile(
+          "demo.html",
+          "<h1>Hello</h1>\n<p>Streamed live!</p>\n<button>Click</button>\n",
+          { previousContent: "", label: "Cell 1" },
+        );
+
+        const disk = await fs.readFile(path.join(dir, "demo.html"), "utf8");
+        expect(disk).toContain("Streamed live!");
+
+        const testFile = path.join(dir, "saved.test.ts");
+        const savedTest =
+          'import { test, expect } from "bun:test"; test("saved disk version", () => expect(1).toBe(1));\n';
+        await fs.writeFile(testFile, savedTest);
+        await liveAdapter.openFile("saved.test.ts");
+        const rpc = new MsgpackRpcClient(sock);
+        try {
+          await rpc.request("nvim_buf_set_lines", [
+            0,
+            0,
+            -1,
+            false,
+            ['throw new Error("unsaved learner code");'],
+          ]);
+        } finally {
+          await rpc.close();
+        }
+        expect((await liveAdapter.readFile("saved.test.ts")).source).toBe("buffer");
+        const verification = await liveAdapter.runVerification("bun test saved.test.ts");
+        expect(verification.exitCode).toBe(0);
+        expect(verification.output).toContain("1 pass");
+        expect((await liveAdapter.readFile("saved.test.ts")).content).toContain(
+          "unsaved learner code",
+        );
+        const inspect = new MsgpackRpcClient(sock);
+        try {
+          const source = await inspect.request<{ lines: string[]; modified: boolean }>(
+            "nvim_exec_lua",
+            [
+              "local file = ...; local buf = vim.fn.bufnr(file); return { lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false), modified = vim.bo[buf].modified }",
+              [testFile],
+            ],
+          );
+          expect(source.lines.join("\n")).toContain("unsaved learner code");
+          expect(source.modified).toBe(true);
+        } finally {
+          await inspect.close();
+        }
+        expect(await fs.readFile(testFile, "utf8")).toBe(savedTest);
+        await liveAdapter.saveFile("saved.test.ts");
+        expect(await fs.readFile(testFile, "utf8")).toContain("unsaved learner code");
+
+        await liveAdapter.clearHighlights("demo.html");
+        const exited = new Promise<number | null>((resolve) => {
+          proc.once("exit", (code) => resolve(code));
+        });
+        await liveAdapter.quit();
+        const exitCode = await Promise.race([
+          exited,
+          new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 3_000)),
+        ]);
+        expect(exitCode).toBe(0);
+      } finally {
+        await liveAdapter.close();
+        if (proc.exitCode === null) proc.kill("SIGKILL");
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

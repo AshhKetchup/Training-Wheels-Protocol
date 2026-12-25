@@ -367,7 +367,13 @@ describe("CmuxAdapter", () => {
           stdout: JSON.stringify({
             pane_ref: "pane:2",
             surfaces: [
-              { ref: "surface:50", index: 0, selected: true, title: "http://localhost:3000", type: "browser" },
+              {
+                ref: "surface:50",
+                index: 0,
+                selected: true,
+                title: "http://localhost:3000",
+                type: "browser",
+              },
               { ref: "surface:51", index: 1, selected: false, title: "zsh", type: "terminal" },
             ],
           }),
@@ -413,9 +419,7 @@ describe("CmuxAdapter", () => {
         "cd /Users/dev/app && nvim --listen /tmp/oc-tw-12345678-abcdef.sock",
       ),
     ).toBe(true);
-    expect(
-      looksLikeBusyEditorScreen("src/app.ts   12,4   45%\n", "zsh"),
-    ).toBe(true);
+    expect(looksLikeBusyEditorScreen("src/app.ts   12,4   45%\n", "zsh")).toBe(true);
   });
 
   test("returns unavailable cleanly when cmux is missing", async () => {

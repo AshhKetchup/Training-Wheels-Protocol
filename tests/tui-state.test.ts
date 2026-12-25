@@ -7,9 +7,7 @@ import {
 } from "../src/ui/review-panel.js";
 import { learningPlan } from "./fixtures/learning.js";
 
-function makeState(
-  overrides: Partial<TrainingSessionState> = {},
-): TrainingSessionState {
+function makeState(overrides: Partial<TrainingSessionState> = {}): TrainingSessionState {
   return {
     sessionID: "ses_ui",
     active: true,
@@ -89,13 +87,36 @@ describe("review panel helpers", () => {
   test("exposes hints, optional checkpoints, and explicit post-review decisions without write-bypass actions", () => {
     const cell = { ...makeState().cells[0]!, learning: learningPlan };
     const attempt = makeState({ control: "human", cells: [{ ...cell, status: "human_attempt" }] });
-    expect(getAvailableActions(attempt).map((action) => action.id)).toEqual(["review_and_update", "hint", "predict", "verify", "stop"]);
-    const feedback = makeState({ control: "human", cells: [{ ...cell, status: "awaiting_revision" }] });
+    expect(getAvailableActions(attempt).map((action) => action.id)).toEqual([
+      "review_and_update",
+      "hint",
+      "predict",
+      "verify",
+      "stop",
+    ]);
+    const feedback = makeState({
+      control: "human",
+      cells: [{ ...cell, status: "awaiting_revision" }],
+    });
     const ids = getAvailableActions(feedback).map((action) => action.id);
-    expect(ids).toEqual(["retry_attempt", "keep_implementation", "use_agent_solution", "hint", "predict", "verify", "explain_back", "transfer", "stop"]);
+    expect(ids).toEqual([
+      "retry_attempt",
+      "keep_implementation",
+      "use_agent_solution",
+      "hint",
+      "predict",
+      "verify",
+      "explain_back",
+      "transfer",
+      "stop",
+    ]);
     expect(ids).not.toContain("give_back");
     const completed = makeState({ completed: true, cells: [{ ...cell, status: "accepted" }] });
-    expect(getAvailableActions(completed).map((action) => action.id)).toEqual(["explain_back", "transfer", "stop"]);
+    expect(getAvailableActions(completed).map((action) => action.id)).toEqual([
+      "explain_back",
+      "transfer",
+      "stop",
+    ]);
   });
 });
 

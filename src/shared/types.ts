@@ -1,4 +1,9 @@
-import type { AttemptAssessment, CellLearningPlan, CellLearningProgress, LearningNotebookEntry } from "./learning.js";
+import type {
+  AttemptAssessment,
+  CellLearningPlan,
+  CellLearningProgress,
+  LearningNotebookEntry,
+} from "./learning.js";
 
 export type ControlOwner = "agent" | "human";
 
@@ -171,7 +176,9 @@ export function parseProtocolArgs(raw?: string): ProtocolSubcommand {
   }
 }
 
-export function getCurrentCell(state: TrainingSessionState | null | undefined): TrainingCell | undefined {
+export function getCurrentCell(
+  state: TrainingSessionState | null | undefined,
+): TrainingCell | undefined {
   if (!state) return undefined;
   if (state.currentCellIndex < 0 || state.currentCellIndex >= state.cells.length) return undefined;
   return state.cells[state.currentCellIndex];
@@ -190,9 +197,12 @@ export function formatRpcError(error: unknown): string {
 
   if (error && typeof error === "object") {
     const record = error as Record<string, unknown>;
-    const type = typeof record.type === "string" && record.type.trim() ? record.type.trim() : undefined;
+    const type =
+      typeof record.type === "string" && record.type.trim() ? record.type.trim() : undefined;
     const message =
-      typeof record.message === "string" && record.message.trim() ? record.message.trim() : undefined;
+      typeof record.message === "string" && record.message.trim()
+        ? record.message.trim()
+        : undefined;
     if (message) {
       return type ? `${type}: ${message}` : message;
     }

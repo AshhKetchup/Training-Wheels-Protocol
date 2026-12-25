@@ -146,7 +146,9 @@ function encodeInto(value: unknown, out: number[]): void {
     return;
   }
   if (typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined);
+    const entries = Object.entries(value as Record<string, unknown>).filter(
+      ([, v]) => v !== undefined,
+    );
     const len = entries.length;
     if (len <= 15) {
       out.push(0x80 | len);

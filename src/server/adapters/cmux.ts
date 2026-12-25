@@ -135,7 +135,12 @@ export const defaultCommandRunner: CommandRunner = async (binary, args, options)
     });
     return { stdout, stderr, exitCode: 0 };
   } catch (error: unknown) {
-    const err = error as { stdout?: string; stderr?: string; code?: number | string; message?: string };
+    const err = error as {
+      stdout?: string;
+      stderr?: string;
+      code?: number | string;
+      message?: string;
+    };
     return {
       stdout: err.stdout ?? "",
       stderr: err.stderr ?? err.message ?? String(error),
@@ -154,7 +159,10 @@ function parseJsonSafely<T>(raw: string): T | undefined {
   }
 }
 
-function parseRefFromOutput(raw: string, kind: "pane" | "surface" | "workspace"): string | undefined {
+function parseRefFromOutput(
+  raw: string,
+  kind: "pane" | "surface" | "workspace",
+): string | undefined {
   const parsed = parseJsonSafely<Record<string, unknown>>(raw);
   if (parsed) {
     const direct = parsed[`${kind}_ref`] ?? parsed[kind] ?? parsed[`${kind}_id`];
@@ -215,7 +223,8 @@ export class CmuxAdapter {
       workspaceID = envWorkspace ?? caller?.workspace_ref ?? focused?.workspace_ref;
       callerSurfaceID =
         overrideSurface ?? envSurface ?? caller?.surface_ref ?? focused?.surface_ref;
-      usedFocusedFallback = !envWorkspace && !caller?.workspace_ref && Boolean(focused?.workspace_ref);
+      usedFocusedFallback =
+        !envWorkspace && !caller?.workspace_ref && Boolean(focused?.workspace_ref);
     }
 
     if (!workspaceID) {
@@ -550,14 +559,6 @@ export class CmuxAdapter {
     message: string,
   ): Promise<void> {
     if (!binding.available || !binding.workspaceID) return;
-    await this.run([
-      "log",
-      "--workspace",
-      binding.workspaceID,
-      "--level",
-      level,
-      "--",
-      message,
-    ]);
+    await this.run(["log", "--workspace", binding.workspaceID, "--level", level, "--", message]);
   }
 }

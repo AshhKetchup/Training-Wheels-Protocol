@@ -26,10 +26,16 @@ export interface AgentProgress {
 
 function describeTool(tool: SessionMessageAssistantTool): string {
   const status = tool.state.status;
-  const verb = { streaming: "Preparing", running: "Running", completed: "Done", error: "Failed" }[status];
+  const verb = { streaming: "Preparing", running: "Running", completed: "Done", error: "Failed" }[
+    status
+  ];
   const input = "input" in tool.state ? tool.state.input : undefined;
-  const detail = input && typeof input === "object" && [input.path, input.filePath, input.command, input.pattern]
-    .find((value) => typeof value === "string");
+  const detail =
+    input &&
+    typeof input === "object" &&
+    [input.path, input.filePath, input.command, input.pattern].find(
+      (value) => typeof value === "string",
+    );
   return `${verb} ${tool.name}${detail ? ` — ${String(detail).replace(/\s+/g, " ").slice(0, 100)}` : ""}`;
 }
 
@@ -62,7 +68,9 @@ export function getAgentProgress(
     }
   }
   const latest = assistants.at(-1);
-  const activeTool = tools.findLast((tool) => tool.state.status === "streaming" || tool.state.status === "running");
+  const activeTool = tools.findLast(
+    (tool) => tool.state.status === "streaming" || tool.state.status === "running",
+  );
   let busy = run?.endedAt === undefined && (running || run?.waiting === true);
   let label = "Agent idle — [t] Take control or send a message to continue";
   const cell = getCurrentCell(state);
@@ -75,8 +83,10 @@ export function getAgentProgress(
         : text.trim()
           ? "Responding"
           : "Working — waiting for model output";
-    if (!activeTool && !text.trim() && cell?.status === "agent_reviewing") label = "Reviewing your implementation";
-    if (!activeTool && !text.trim() && cell?.status === "agent_checking") label = "Running verification checks";
+    if (!activeTool && !text.trim() && cell?.status === "agent_reviewing")
+      label = "Reviewing your implementation";
+    if (!activeTool && !text.trim() && cell?.status === "agent_checking")
+      label = "Running verification checks";
   }
   if (waitingForPermission) {
     busy = false;
@@ -84,9 +94,10 @@ export function getAgentProgress(
   }
   if (cell?.status === "awaiting_choice" || cell?.status === "awaiting_decision") {
     busy = false;
-    label = cell.status === "awaiting_choice"
-      ? "Waiting for you — [1] Try it yourself / [2] Let agent do this"
-      : "Ready for review — [a] Accept / [x] Reject";
+    label =
+      cell.status === "awaiting_choice"
+        ? "Waiting for you — [1] Try it yourself / [2] Let agent do this"
+        : "Ready for review — [a] Accept / [x] Reject";
   }
   if (state.control === "human") {
     busy = false;

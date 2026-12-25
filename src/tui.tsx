@@ -55,9 +55,14 @@ export default Plugin.define({
 
     const setSessionState = (sessionID: string, state: TrainingSessionState | null) => {
       const wasActive = store.sessions[sessionID]?.active;
-      const initialRun: AgentRun | undefined = state?.active && !wasActive
-        ? { startedAt: Date.now(), afterMessageID: context.data.session.message.list(sessionID).at(-1)?.id, waiting: false }
-        : undefined;
+      const initialRun: AgentRun | undefined =
+        state?.active && !wasActive
+          ? {
+              startedAt: Date.now(),
+              afterMessageID: context.data.session.message.list(sessionID).at(-1)?.id,
+              waiting: false,
+            }
+          : undefined;
       updateStore((draft) => {
         draft.sessions[sessionID] = state;
         if (!state?.active || !wasActive) {
@@ -85,13 +90,14 @@ export default Plugin.define({
       return run;
     };
 
-    const getProgress = (sessionID: string) => getAgentProgress(
-      getSessionState(sessionID),
-      context.data.session.message.list(sessionID),
-      context.data.session.status(sessionID) === "running",
-      store.runs?.[sessionID],
-      (context.data.session.permission.list(sessionID)?.length ?? 0) > 0,
-    );
+    const getProgress = (sessionID: string) =>
+      getAgentProgress(
+        getSessionState(sessionID),
+        context.data.session.message.list(sessionID),
+        context.data.session.status(sessionID) === "running",
+        store.runs?.[sessionID],
+        (context.data.session.permission.list(sessionID)?.length ?? 0) > 0,
+      );
 
     const sendPromptToSession = async (sessionID: string, text?: string) => {
       if (!text?.trim()) return;
@@ -101,7 +107,12 @@ export default Plugin.define({
       } catch (error) {
         updateStore((draft) => {
           if (draft.runs[sessionID]?.startedAt !== run.startedAt) return;
-          draft.runs[sessionID] = { ...run, waiting: false, endedAt: Date.now(), error: formatRpcError(error) };
+          draft.runs[sessionID] = {
+            ...run,
+            waiting: false,
+            endedAt: Date.now(),
+            error: formatRpcError(error),
+          };
         });
         throw error;
       }
@@ -125,23 +136,38 @@ export default Plugin.define({
       try {
         switch (action) {
           case "hint": {
-            const res = await rpc.request_hint({ sessionID }, { location }) as RpcLearningActionOutput;
+            const res = (await rpc.request_hint(
+              { sessionID },
+              { location },
+            )) as RpcLearningActionOutput;
             setSessionState(sessionID, res.state);
-            await context.ui.dialog.alert({ title: "Progressive hint", message: res.hint ?? "Hint revealed in the panel." });
+            await context.ui.dialog.alert({
+              title: "Progressive hint",
+              message: res.hint ?? "Hint revealed in the panel.",
+            });
             return;
           }
           case "retry_attempt": {
-            const res = await rpc.retry_attempt({ sessionID }, { location }) as RpcLearningActionOutput;
+            const res = (await rpc.retry_attempt(
+              { sessionID },
+              { location },
+            )) as RpcLearningActionOutput;
             setSessionState(sessionID, res.state);
             return;
           }
           case "keep_implementation": {
-            const res = await rpc.keep_implementation({ sessionID }, { location }) as RpcLearningActionOutput;
+            const res = (await rpc.keep_implementation(
+              { sessionID },
+              { location },
+            )) as RpcLearningActionOutput;
             setSessionState(sessionID, res.state);
             return;
           }
           case "use_agent_solution": {
-            const res = await rpc.use_agent_solution({ sessionID }, { location }) as RpcLearningActionOutput;
+            const res = (await rpc.use_agent_solution(
+              { sessionID },
+              { location },
+            )) as RpcLearningActionOutput;
             setSessionState(sessionID, res.state);
             await sendPromptToSession(sessionID, res.promptText);
             return;
@@ -151,15 +177,27 @@ export default Plugin.define({
           case "transfer": {
             const state = getSessionState(sessionID);
             if (!state) return;
-            const kind: LearningQuestionKind = action === "predict" ? "prediction" : action === "explain_back" ? "explanation" : "transfer";
-            const eligible = state.cells.filter((cell) => cell.learning && (kind === "prediction"
-              ? cell.index === state.currentCellIndex
-              : ["awaiting_revision", "awaiting_decision", "accepted"].includes(cell.status)));
+            const kind: LearningQuestionKind =
+              action === "predict"
+                ? "prediction"
+                : action === "explain_back"
+                  ? "explanation"
+                  : "transfer";
+            const eligible = state.cells.filter(
+              (cell) =>
+                cell.learning &&
+                (kind === "prediction"
+                  ? cell.index === state.currentCellIndex
+                  : ["awaiting_revision", "awaiting_decision", "accepted"].includes(cell.status)),
+            );
             let cell = eligible.find((candidate) => candidate.index === state.currentCellIndex);
             if (kind !== "prediction" && eligible.length > 1) {
               const index = await context.ui.dialog.select<number>({
                 title: "Choose a learning cell",
-                options: eligible.map((candidate) => ({ title: `${candidate.index + 1}. ${candidate.title}`, value: candidate.index })),
+                options: eligible.map((candidate) => ({
+                  title: `${candidate.index + 1}. ${candidate.title}`,
+                  value: candidate.index,
+                })),
               });
               if (index === undefined) return;
               cell = eligible.find((candidate) => candidate.index === index);
@@ -167,12 +205,20 @@ export default Plugin.define({
             cell ??= eligible[0];
             if (!cell?.learning) return;
             const answer = await context.ui.dialog.prompt({
-              title: kind === "transfer" ? "Transfer exercise — your code/pseudocode" : kind === "prediction" ? "Predict before running" : "Explain it back",
+              title:
+                kind === "transfer"
+                  ? "Transfer exercise — your code/pseudocode"
+                  : kind === "prediction"
+                    ? "Predict before running"
+                    : "Explain it back",
               description: `${questionFor(cell.learning, kind)}${kind === "transfer" ? " Submit your own code/pseudocode and any check evidence; this does not overwrite your accepted code." : ""}`,
               placeholder: "Your answer (optional; cancel to skip)",
             });
             if (!answer?.trim()) return;
-            const res = await rpc.submit_learning_answer({ sessionID, kind, answer, cellIndex: cell.index }, { location }) as RpcLearningActionOutput;
+            const res = (await rpc.submit_learning_answer(
+              { sessionID, kind, answer, cellIndex: cell.index },
+              { location },
+            )) as RpcLearningActionOutput;
             setSessionState(sessionID, res.state);
             await sendPromptToSession(sessionID, res.promptText);
             return;
@@ -184,14 +230,28 @@ export default Plugin.define({
               const choice = await context.ui.dialog.select<string>({
                 title: "Predict the result before running?",
                 options: [
-                  { title: "Make a prediction first", value: "predict", description: cell.learning.predictionQuestion },
-                  { title: "Run without a prediction", value: "run", description: "Learning checkpoints are optional" },
+                  {
+                    title: "Make a prediction first",
+                    value: "predict",
+                    description: cell.learning.predictionQuestion,
+                  },
+                  {
+                    title: "Run without a prediction",
+                    value: "run",
+                    description: "Learning checkpoints are optional",
+                  },
                 ],
               });
               if (!choice) return;
-              if (choice === "predict") { await handleAction(sessionID, "predict"); return; }
+              if (choice === "predict") {
+                await handleAction(sessionID, "predict");
+                return;
+              }
             }
-            const res = await rpc.prepare_verification({ sessionID }, { location }) as RpcLearningActionOutput;
+            const res = (await rpc.prepare_verification(
+              { sessionID },
+              { location },
+            )) as RpcLearningActionOutput;
             setSessionState(sessionID, res.state);
             await sendPromptToSession(sessionID, res.promptText);
             return;
@@ -202,11 +262,16 @@ export default Plugin.define({
               title: "Learning notebook — saved AI feedback",
               options: [...entries].reverse().map((entry) => ({
                 title: `${entry.cellTitle} · ${entry.kind} · ${entry.score === null ? "not assessed" : `${entry.score}/${entry.assessedOutOf}`}`,
-                value: entry.id, description: `${entry.concepts.join(", ")} · ${entry.hintsUsed} hints`,
+                value: entry.id,
+                description: `${entry.concepts.join(", ")} · ${entry.hintsUsed} hints`,
               })),
             });
             const entry = entries.find((item) => item.id === selected);
-            if (entry) await context.ui.dialog.alert({ title: `${entry.cellTitle}: ${entry.kind}`, message: `${entry.feedback}${entry.answer ? `\n\nYour response:\n${entry.answer}` : ""}\n\nHints used: ${entry.hintsUsed}. Agent solution viewed: ${entry.solutionViewed}. AI feedback, not proof of mastery.` });
+            if (entry)
+              await context.ui.dialog.alert({
+                title: `${entry.cellTitle}: ${entry.kind}`,
+                message: `${entry.feedback}${entry.answer ? `\n\nYour response:\n${entry.answer}` : ""}\n\nHints used: ${entry.hintsUsed}. Agent solution viewed: ${entry.solutionViewed}. AI feedback, not proof of mastery.`,
+              });
             return;
           }
           case "try_yourself": {
@@ -217,7 +282,8 @@ export default Plugin.define({
             setSessionState(sessionID, res.state);
             context.ui.toast.show({
               title: "Your turn",
-              message: "Write code/pseudocode in the right-side editor. [h] Hint · [r] Scored feedback (no rewrite).",
+              message:
+                "Write code/pseudocode in the right-side editor. [h] Hint · [r] Scored feedback (no rewrite).",
               variant: "info",
             });
             return;
@@ -295,7 +361,8 @@ export default Plugin.define({
           case "give_back": {
             const note = await context.ui.dialog.prompt({
               title: "Give control back to agent",
-              description: "Optional note about what you changed (agent will also resync live buffers):",
+              description:
+                "Optional note about what you changed (agent will also resync live buffers):",
               placeholder: "e.g., I implemented the helper; please wire the route",
             });
             if (note === undefined) return;
@@ -436,17 +503,26 @@ export default Plugin.define({
       if (
         data.state.active &&
         activeSession === data.sessionID &&
-        (cell?.status === "awaiting_choice" || cell?.status === "awaiting_decision" || cell?.status === "awaiting_revision")
+        (cell?.status === "awaiting_choice" ||
+          cell?.status === "awaiting_decision" ||
+          cell?.status === "awaiting_revision")
       ) {
         context.ui.panel.open(TRAINING_PANEL_NAME);
       }
     });
 
     const unsubscribeActivity = rpc.events.on("activity", (event) => {
-      const data = event.data as { sessionID?: string; level?: "info" | "warn" | "error"; message?: string };
+      const data = event.data as {
+        sessionID?: string;
+        level?: "info" | "warn" | "error";
+        message?: string;
+      };
       if (!data?.sessionID || !data.message || !getSessionState(data.sessionID)?.active) return;
       const sessionID = data.sessionID;
-      const activity: TrainingActivity = { level: data.level ?? "info", message: data.message.slice(0, 500) };
+      const activity: TrainingActivity = {
+        level: data.level ?? "info",
+        message: data.message.slice(0, 500),
+      };
       updateStore((draft) => {
         draft.activities ??= {};
         draft.activities[sessionID] = [...(draft.activities[sessionID] ?? []), activity].slice(-3);
@@ -468,8 +544,12 @@ export default Plugin.define({
       if (typeof sessionID !== "string" || !getSessionState(sessionID)?.active) return;
       if (event.type === "session.execution.started") {
         // A locally submitted prompt already captured the pre-run message boundary.
-        const run = store.runs?.[sessionID]?.waiting ? store.runs[sessionID]! : beginRun(sessionID, false);
-        updateStore((draft) => { draft.runs[sessionID] = { ...run, waiting: false }; });
+        const run = store.runs?.[sessionID]?.waiting
+          ? store.runs[sessionID]!
+          : beginRun(sessionID, false);
+        updateStore((draft) => {
+          draft.runs[sessionID] = { ...run, waiting: false };
+        });
       } else if (
         event.type === "session.execution.succeeded" ||
         event.type === "session.execution.failed" ||
@@ -482,11 +562,12 @@ export default Plugin.define({
             ...run,
             waiting: false,
             endedAt: Date.now(),
-            error: event.type === "session.execution.failed"
-              ? formatRpcError(event.data.error)
-              : event.type === "session.execution.interrupted"
-                ? `Interrupted (${event.data.reason})`
-                : undefined,
+            error:
+              event.type === "session.execution.failed"
+                ? formatRpcError(event.data.error)
+                : event.type === "session.execution.interrupted"
+                  ? `Interrupted (${event.data.reason})`
+                  : undefined,
           };
         });
       }

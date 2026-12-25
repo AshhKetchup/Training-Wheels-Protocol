@@ -1,7 +1,19 @@
 import type { PanelInput } from "@opencode/plugin/tui/context";
 import { usePlugin } from "@opencode/plugin/tui";
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
-import { formatAgentProgress, type AgentProgress, type TrainingActivity } from "./agent-progress.js";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  type Accessor,
+} from "solid-js";
+import {
+  formatAgentProgress,
+  type AgentProgress,
+  type TrainingActivity,
+} from "./agent-progress.js";
 import { CellLearningDetails } from "./cell-learning.js";
 import {
   getCurrentCell,
@@ -54,14 +66,13 @@ export function formatCellStatusBadge(status: CellStatus): string {
       return "[FEEDBACK]";
     case "awaiting_decision":
       return "[REV]";
-    case "pending":
     default:
       return "[ ]";
   }
 }
 
 export function formatFooterStatus(state: TrainingSessionState | null | undefined): string {
-  if (!state || !state.active) return "";
+  if (!state?.active) return "";
   const total = state.cells.length;
   const driver = state.control === "human" ? "YOU" : "AGENT";
   if (total === 0) {
@@ -78,7 +89,7 @@ export function formatFooterStatus(state: TrainingSessionState | null | undefine
 export function getAvailableActions(
   state: TrainingSessionState | null | undefined,
 ): PanelActionItem[] {
-  if (!state || !state.active) return [];
+  if (!state?.active) return [];
   const current = getCurrentCell(state);
   const actions: PanelActionItem[] = [];
 
@@ -106,9 +117,24 @@ export function getAvailableActions(
     });
   } else if (current?.status === "awaiting_revision" && state.control === "human") {
     actions.push(
-      { id: "retry_attempt", key: "r", label: "Retry my implementation", description: "Apply feedback yourself; preserve previous scores and code" },
-      { id: "keep_implementation", key: "k", label: "Keep my implementation", description: "Keep your current code and proceed to Accept/Reject" },
-      { id: "use_agent_solution", key: "2", label: "Show agent solution", description: "Explicitly allow an agent rewrite after reviewing your score" },
+      {
+        id: "retry_attempt",
+        key: "r",
+        label: "Retry my implementation",
+        description: "Apply feedback yourself; preserve previous scores and code",
+      },
+      {
+        id: "keep_implementation",
+        key: "k",
+        label: "Keep my implementation",
+        description: "Keep your current code and proceed to Accept/Reject",
+      },
+      {
+        id: "use_agent_solution",
+        key: "2",
+        label: "Show agent solution",
+        description: "Explicitly allow an agent rewrite after reviewing your score",
+      },
     );
   } else if (current?.status === "awaiting_decision") {
     actions.push(
@@ -129,19 +155,65 @@ export function getAvailableActions(
 
   if (current?.learning) {
     const status = current.status;
-    if (["human_attempt", "awaiting_revision"].includes(status) && state.control === "human" && (current.learningProgress?.hintsUsed ?? 0) < 3) {
-      actions.push({ id: "hint", key: "h", label: "Next hint", description: "Concept → code location → pseudocode; never an automatic solution" });
+    if (
+      ["human_attempt", "awaiting_revision"].includes(status) &&
+      state.control === "human" &&
+      (current.learningProgress?.hintsUsed ?? 0) < 3
+    ) {
+      actions.push({
+        id: "hint",
+        key: "h",
+        label: "Next hint",
+        description: "Concept → code location → pseudocode; never an automatic solution",
+      });
     }
-    if (["awaiting_choice", "human_attempt", "awaiting_revision"].includes(status)) actions.push({ id: "predict", key: "p", label: "Predict before running", description: "Predict the behavior or test result and get feedback" });
-    if (["human_attempt", "awaiting_revision", "awaiting_decision"].includes(status) && current.learning.verificationCommand) actions.push({ id: "verify", key: "v", label: "Run checks", description: "Optional prediction first; check without permitting a rewrite" });
+    if (["awaiting_choice", "human_attempt", "awaiting_revision"].includes(status))
+      actions.push({
+        id: "predict",
+        key: "p",
+        label: "Predict before running",
+        description: "Predict the behavior or test result and get feedback",
+      });
+    if (
+      ["human_attempt", "awaiting_revision", "awaiting_decision"].includes(status) &&
+      current.learning.verificationCommand
+    )
+      actions.push({
+        id: "verify",
+        key: "v",
+        label: "Run checks",
+        description: "Optional prediction first; check without permitting a rewrite",
+      });
   }
-  if (state.cells.some((cell) => cell.learning && ["awaiting_revision", "awaiting_decision", "accepted"].includes(cell.status))) {
+  if (
+    state.cells.some(
+      (cell) =>
+        cell.learning &&
+        ["awaiting_revision", "awaiting_decision", "accepted"].includes(cell.status),
+    )
+  ) {
     actions.push(
-      { id: "explain_back", key: "e", label: "Explain it back", description: "Answer a short why/how question; receive a 0–10 score" },
-      { id: "transfer", key: "d", label: "Transfer exercise", description: "Submit your own code/pseudocode for a related mini-challenge" },
+      {
+        id: "explain_back",
+        key: "e",
+        label: "Explain it back",
+        description: "Answer a short why/how question; receive a 0–10 score",
+      },
+      {
+        id: "transfer",
+        key: "d",
+        label: "Transfer exercise",
+        description: "Submit your own code/pseudocode for a related mini-challenge",
+      },
     );
   }
-  if (state.learningNotebook?.length) actions.push({ id: "notebook", key: "n", label: "Learning notebook", description: "Browse saved scores, feedback, hints, and reflections" });
+  if (state.learningNotebook?.length)
+    actions.push({
+      id: "notebook",
+      key: "n",
+      label: "Learning notebook",
+      description: "Browse saved scores, feedback, hints, and reflections",
+    });
 
   if (state.control === "agent" && !state.completed) {
     actions.push({
@@ -150,7 +222,10 @@ export function getAvailableActions(
       label: "Take control",
       description: "Pause agent input and edit the right-side editor yourself",
     });
-  } else if (state.control === "human" && !["human_attempt", "awaiting_revision"].includes(current?.status ?? "")) {
+  } else if (
+    state.control === "human" &&
+    !["human_attempt", "awaiting_revision"].includes(current?.status ?? "")
+  ) {
     actions.push({
       id: "give_back",
       key: "g",
@@ -214,10 +289,27 @@ export function TrainingReviewPanel(props: TrainingReviewPanelProps) {
 
   context.keymap.layer(() => ({
     commands: [
-      ...actions().filter((action) => ["hint", "retry_attempt", "keep_implementation", "use_agent_solution", "predict", "verify", "explain_back", "transfer", "notebook"].includes(action.id)).map((action) => ({
-        id: `training-wheels.panel.learning.${action.id}`, title: action.label, bind: action.key,
-        enabled: () => actions().some((item) => item.id === action.id), run: () => runAction(action.id),
-      })),
+      ...actions()
+        .filter((action) =>
+          [
+            "hint",
+            "retry_attempt",
+            "keep_implementation",
+            "use_agent_solution",
+            "predict",
+            "verify",
+            "explain_back",
+            "transfer",
+            "notebook",
+          ].includes(action.id),
+        )
+        .map((action) => ({
+          id: `training-wheels.panel.learning.${action.id}`,
+          title: action.label,
+          bind: action.key,
+          enabled: () => actions().some((item) => item.id === action.id),
+          run: () => runAction(action.id),
+        })),
       {
         id: "training-wheels.panel.try",
         title: "Try it yourself",
@@ -300,7 +392,8 @@ export function TrainingReviewPanel(props: TrainingReviewPanelProps) {
 
   const textBase = () => (context.theme as any)?.text?.base;
   const textMuted = () => (context.theme as any)?.text?.weak ?? (context.theme as any)?.text?.muted;
-  const textAccent = () => (context.theme as any)?.text?.accent ?? (context.theme as any)?.text?.strong;
+  const textAccent = () =>
+    (context.theme as any)?.text?.accent ?? (context.theme as any)?.text?.strong;
 
   return (
     <box flexDirection="column" padding={1} gap={1}>
@@ -317,14 +410,26 @@ export function TrainingReviewPanel(props: TrainingReviewPanelProps) {
 
       <Show when={state()?.active}>
         <box flexDirection="column" gap={1} flexShrink={0}>
-          <text fg={textAccent()}><b>Live Agent Activity</b></text>
+          <text fg={textAccent()}>
+            <b>Live Agent Activity</b>
+          </text>
           <text fg={textAccent()}>{formatAgentProgress(progress(), now())}</text>
-          <Show when={progress().text || progress().tools.length || props.getActivities(props.panel.sessionID).length}>
+          <Show
+            when={
+              progress().text ||
+              progress().tools.length ||
+              props.getActivities(props.panel.sessionID).length
+            }
+          >
             <scrollbox height={6} stickyScroll stickyStart="bottom">
               <box flexDirection="column">
                 <For each={progress().tools}>{(tool) => <text fg={textMuted()}>{tool}</text>}</For>
                 <For each={props.getActivities(props.panel.sessionID)}>
-                  {(activity) => <text fg={activity.level === "info" ? textMuted() : textAccent()}>{activity.message}</text>}
+                  {(activity) => (
+                    <text fg={activity.level === "info" ? textMuted() : textAccent()}>
+                      {activity.message}
+                    </text>
+                  )}
                 </For>
                 <Show when={progress().text}>
                   <text fg={textBase()}>{progress().text}</text>
@@ -401,7 +506,8 @@ export function TrainingReviewPanel(props: TrainingReviewPanelProps) {
                     <Show when={cell().status === "human_attempt"}>
                       <text fg={textAccent()}>
                         Write real code, partial code, or pseudocode directly in {cell().targetFile}{" "}
-                        in the right-side editor, then press [r] for scored feedback. Your code will not be replaced.
+                        in the right-side editor, then press [r] for scored feedback. Your code will
+                        not be replaced.
                       </text>
                     </Show>
 
@@ -443,14 +549,29 @@ export function TrainingReviewPanel(props: TrainingReviewPanelProps) {
 
               <Show when={s().learningNotebook?.length}>
                 <box flexDirection="column" gap={1}>
-                  <text fg={textAccent()}><b>Learning Notebook — [n] Browse history</b></text>
-                  <text fg={textMuted()}>Saved locally in .training-wheels/learning/. Scores are AI feedback, not proof of mastery.</text>
-                  <For each={s().learningNotebook?.slice(-5)}>{(entry) => (
-                    <text fg={textBase()}>{entry.cellTitle} · {entry.kind} · {entry.score === null ? "not assessed" : `${entry.score}/${entry.assessedOutOf}`} · hints {entry.hintsUsed}</text>
-                  )}</For>
+                  <text fg={textAccent()}>
+                    <b>Learning Notebook — [n] Browse history</b>
+                  </text>
+                  <text fg={textMuted()}>
+                    Saved locally in .training-wheels/learning/. Scores are AI feedback, not proof
+                    of mastery.
+                  </text>
+                  <For each={s().learningNotebook?.slice(-5)}>
+                    {(entry) => (
+                      <text fg={textBase()}>
+                        {entry.cellTitle} · {entry.kind} ·{" "}
+                        {entry.score === null
+                          ? "not assessed"
+                          : `${entry.score}/${entry.assessedOutOf}`}{" "}
+                        · hints {entry.hintsUsed}
+                      </text>
+                    )}
+                  </For>
                 </box>
               </Show>
-              <Show when={s().notebookWarning}><text fg={textAccent()}>{s().notebookWarning}</text></Show>
+              <Show when={s().notebookWarning}>
+                <text fg={textAccent()}>{s().notebookWarning}</text>
+              </Show>
 
               <box flexDirection="column" marginTop={1}>
                 <text fg={textAccent()}>
@@ -463,7 +584,7 @@ export function TrainingReviewPanel(props: TrainingReviewPanelProps) {
                     </text>
                   )}
                 </For>
-                <text fg={textMuted()}>[f] Fullscreen  [q] Close panel</text>
+                <text fg={textMuted()}>[f] Fullscreen [q] Close panel</text>
               </box>
             </box>
           </scrollbox>

@@ -4,6 +4,7 @@
 
 ```sh
 bun install --frozen-lockfile
+bun run check
 bun run typecheck
 bun test
 bun run test:package
@@ -13,7 +14,7 @@ The package check builds the actual npm tarball, verifies its file allowlist and
 
 ## First npm beta
 
-The npm package name is `opencode-training-wheels`. A registry lookup found no existing package at preparation time; npm makes the final availability decision when publishing.
+The npm package `opencode-training-wheels@0.1.0-beta.1` is published, with `beta` and `latest` tags. Subsequent stable releases are handled by [CI/CD](CI-CD.md).
 
 Authenticate in your own terminal (complete npm's browser/2FA flow; do not paste tokens into chat):
 
@@ -30,7 +31,7 @@ Confirm the public result:
 npm view opencode-training-wheels@beta version
 ```
 
-After npm publication succeeds, users can install with:
+Users can install the beta with:
 
 ```sh
 opencode plugin add opencode-training-wheels@beta
@@ -44,18 +45,7 @@ Commit the release files, tag the matching package version, and publish a prerel
 
 ## Trusted publishing for subsequent releases
 
-After the first npm package exists, configure its trusted publisher on npmjs.com:
-
-- GitHub owner: `AshhKetchup`
-- Repository: `Training-Wheels-Protocol`
-- Workflow filename: `publish.yml`
-- Allow direct `npm publish` (new configurations may default to stage-only permissions)
-
-Place the supplied workflow in `.github/workflows/publish.yml`. Updating workflow files through a classic GitHub token requires the `workflow` scope; the currently observed GitHub token did not include that scope. The existing `pages.yml` is unrelated and should not be overwritten.
-
-The workflow uses GitHub-hosted runners, Node 24, npm >=11.5.1, and `id-token: write` for OIDC. No long-lived npm publishing token is required. npm generates provenance automatically for this public repository/package. A new trusted-publisher configuration must complete its first successful publish within two days; create it when ready to release.
-
-Trusted publishing setup: https://docs.npmjs.com/trusted-publishers/
+Use `.github/workflows/ci-cd.yml`, not the retired `publish.yml` template. See [CI/CD activation, version rules, and recovery](CI-CD.md). Configure npm to trust GitHub owner `AshhKetchup`, repository `Training-Wheels-Protocol`, workflow filename `ci-cd.yml`, with direct npm publication allowed. No long-lived npm publishing token is required.
 
 ## Community discovery
 

@@ -10,24 +10,53 @@ async function run(command: string[], cwd: string): Promise<string> {
   console.log(`Checking: ${command.join(" ")}`);
   const proc = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "pipe" });
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; proc.kill("SIGKILL"); }, 120_000);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    proc.kill("SIGKILL");
+  }, 120_000);
   try {
     const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
     ]);
-    if (timedOut || exitCode !== 0) throw new Error(`${command.join(" ")} ${timedOut ? "timed out" : `failed (${exitCode})`}\n${stdout}\n${stderr}`);
+    if (timedOut || exitCode !== 0)
+      throw new Error(
+        `${command.join(" ")} ${timedOut ? "timed out" : `failed (${exitCode})`}\n${stdout}\n${stderr}`,
+      );
     return stdout;
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 try {
-  const result = JSON.parse(await run(["npm", "pack", "--json", "--ignore-scripts", "--pack-destination", temporary], root));
+  const result = JSON.parse(
+    await run(["npm", "pack", "--json", "--ignore-scripts", "--pack-destination", temporary], root),
+  );
   assert.equal(result.length, 1);
   const packed = result[0] as { filename: string; files: Array<{ path: string }> };
   assert.equal(path.basename(packed.filename), packed.filename);
-  assert(packed.files.every((file) => file.path.startsWith("src/") || ["package.json", "tsconfig.json", "README.md", "LICENSE"].includes(file.path)), "Unexpected files in the public package");
-  for (const required of ["LICENSE", "README.md", "tsconfig.json", "src/index.ts", "src/tui.tsx", "src/rpc.ts"]) {
-    assert(packed.files.some((file) => file.path === required), `Missing packed file: ${required}`);
+  assert(
+    packed.files.every(
+      (file) =>
+        file.path.startsWith("src/") ||
+        ["package.json", "tsconfig.json", "README.md", "LICENSE"].includes(file.path),
+    ),
+    "Unexpected files in the public package",
+  );
+  for (const required of [
+    "LICENSE",
+    "README.md",
+    "tsconfig.json",
+    "src/index.ts",
+    "src/tui.tsx",
+    "src/rpc.ts",
+  ]) {
+    assert(
+      packed.files.some((file) => file.path === required),
+      `Missing packed file: ${required}`,
+    );
   }
 
   await run(["tar", "-xzf", path.join(temporary, packed.filename), "-C", temporary], root);
@@ -39,7 +68,10 @@ try {
   const config = JSON.parse(await fs.readFile(path.join(directory, "tsconfig.json"), "utf8"));
   assert.equal(config.compilerOptions.jsxImportSource, "@opentui/solid");
   // Install only the packed production dependencies; no workspace node_modules are available here.
-  await run(["npm", "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], directory);
+  await run(
+    ["npm", "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"],
+    directory,
+  );
   const smoke = `
     import assert from 'node:assert/strict';
     const { default: server } = await import('./src/index.ts');
@@ -57,7 +89,9 @@ try {
   `;
   await fs.writeFile(path.join(directory, "smoke.ts"), smoke);
   console.log((await run([process.execPath, "run", "smoke.ts"], directory)).trim());
-  console.log(`Package ${manifest.name}@${manifest.version}: ${packed.files.length} files checked; clean production install passed.`);
+  console.log(
+    `Package ${manifest.name}@${manifest.version}: ${packed.files.length} files checked; clean production install passed.`,
+  );
 } finally {
   await fs.rm(temporary, { recursive: true, force: true });
 }

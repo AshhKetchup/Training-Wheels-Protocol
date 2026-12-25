@@ -40,7 +40,9 @@ function createMockPluginContext(directory: string) {
         cb({
           namespace: () => {},
           add: (tool: any) => {
-            const id = tool.options?.namespace ? `${tool.options.namespace}_${tool.name}` : tool.name;
+            const id = tool.options?.namespace
+              ? `${tool.options.namespace}_${tool.name}`
+              : tool.name;
             tools.set(id, tool);
           },
         });
@@ -62,7 +64,15 @@ function createMockPluginContext(directory: string) {
     session: {
       instructions: {
         entry: {
-          put: async ({ sessionID, key, value }: { sessionID: string; key: string; value: string }) => {
+          put: async ({
+            sessionID,
+            key,
+            value,
+          }: {
+            sessionID: string;
+            key: string;
+            value: string;
+          }) => {
             instructions.set(`${sessionID}:${key}`, value);
           },
           remove: async ({ sessionID, key }: { sessionID: string; key: string }) => {
@@ -181,7 +191,14 @@ describe("server plugin integration", () => {
     await mock.tools.get("training_plan_cells").execute(
       {
         task: "Add login",
-        cells: [{ title: "Write login", goal: "Validate user", targetFile: "src/auth.ts", learning: learningPlan }],
+        cells: [
+          {
+            title: "Write login",
+            goal: "Validate user",
+            targetFile: "src/auth.ts",
+            learning: learningPlan,
+          },
+        ],
       },
       { sessionID: "ses_a" },
     );
