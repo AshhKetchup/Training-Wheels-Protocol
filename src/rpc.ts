@@ -26,10 +26,21 @@ const errorPayloadSchema = {
 } as const;
 
 const learningAction = {
-  input: { type: "object", properties: { sessionID: { type: "string" } }, required: ["sessionID"], additionalProperties: false },
+  input: {
+    type: "object",
+    properties: { sessionID: { type: "string" } },
+    required: ["sessionID"],
+    additionalProperties: false,
+  },
   output: {
-    type: "object", properties: { state: sessionStateSchema, promptText: { type: "string" }, hint: { type: "string" } },
-    required: ["state"], additionalProperties: false,
+    type: "object",
+    properties: {
+      state: sessionStateSchema,
+      promptText: { type: "string" },
+      hint: { type: "string" },
+    },
+    required: ["state"],
+    additionalProperties: false,
   },
   errors: { invalid_state: errorPayloadSchema },
 } as const;
@@ -47,10 +58,13 @@ export const TrainingWheelsRpc = Rpc.define({
       input: {
         type: "object",
         properties: {
-          sessionID: { type: "string" }, kind: { type: "string", enum: ["prediction", "explanation", "transfer"] },
-          answer: { type: "string", minLength: 1, maxLength: 4000 }, cellIndex: { type: "integer", minimum: 0 },
+          sessionID: { type: "string" },
+          kind: { type: "string", enum: ["prediction", "explanation", "transfer"] },
+          answer: { type: "string", minLength: 1, maxLength: 4000 },
+          cellIndex: { type: "integer", minimum: 0 },
         },
-        required: ["sessionID", "kind", "answer"], additionalProperties: false,
+        required: ["sessionID", "kind", "answer"],
+        additionalProperties: false,
       },
     },
     start: {

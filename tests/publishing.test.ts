@@ -1,17 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
+import semver from "semver";
 
 const read = (file: string) => fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 
 describe("public package distribution", () => {
-  test("declares a licensed public beta with the correct repository and complete source exports", () => {
+  test("declares a licensed public package with the correct repository and complete source exports", () => {
     const manifest = JSON.parse(read("package.json"));
     expect(manifest.private).not.toBe(true);
-    expect(manifest.version).toBe("0.1.0-beta.1");
+    expect(semver.valid(manifest.version)).toBe(manifest.version);
     expect(manifest.license).toBe("MIT");
     expect(manifest.description).toContain("OpenCode V2");
-    expect(manifest.repository.url).toBe("git+https://github.com/AshhKetchup/Training-Wheels-Protocol.git");
-    expect(manifest.publishConfig).toEqual({ access: "public", registry: "https://registry.npmjs.org/", tag: "beta" });
+    expect(manifest.repository.url).toBe(
+      "git+https://github.com/AshhKetchup/Training-Wheels-Protocol.git",
+    );
+    expect(manifest.publishConfig).toEqual({
+      access: "public",
+      registry: "https://registry.npmjs.org/",
+      tag: semver.prerelease(manifest.version) ? "beta" : "latest",
+    });
     expect(Object.keys(manifest.exports)).toEqual([".", "./tui", "./rpc"]);
     expect(manifest.files).toContain("tsconfig.json");
     expect(read("LICENSE")).toContain("MIT License");
@@ -34,13 +41,28 @@ describe("public package distribution", () => {
     expect(read("release/COMMUNITY.md")).toContain("moderator approval");
   });
 
-  test("release workflow template uses OIDC, validates its version, and does not embed publishing tokens", () => {
-    const source = read("release/publish.yml");
+  test("CI/CD runs on main PRs/pushes and releases only after CI with scoped OIDC permissions", () => {
+    const source = read(".github/workflows/ci-cd.yml");
     const workflow = Bun.YAML.parse(source) as any;
-    expect(workflow.permissions["id-token"]).toBe("write");
-    expect(workflow.jobs.publish["runs-on"]).toBe("ubuntu-latest");
-    expect(workflow.jobs.publish.steps.some((step: any) => step.run === "bun run test:package")).toBe(true);
-    expect(source).toContain("process.env.REF_NAME !== `v${version}`");
+    expect(workflow.on.pull_request.branches).toEqual(["main"]);
+    expect(workflow.on.push.branches).toEqual(["main"]);
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(workflow.jobs.release.permissions["id-token"]).toBe("write");
+    expect(workflow.jobs.release.permissions.contents).toBe("write");
+    expect(workflow.jobs.release.needs).toBe("ci");
+    expect(workflow.jobs.release.if).toContain("github.event_name != 'pull_request'");
+    const commands = workflow.jobs.ci.steps.map((step: any) => step.run);
+    for (const command of [
+      "bun run lint",
+      "bun run format:check",
+      "bun run typecheck",
+      "bun test",
+      "bun run test:package",
+    ])
+      expect(commands).toContain(command);
+    expect(workflow.jobs.release.steps.some((step: any) => step.run === "bun run release:ci")).toBe(
+      true,
+    );
     expect(source).not.toContain("secrets.NPM_TOKEN");
     expect(read("release/NOTES.md")).toContain("#v0.1.0-beta.1");
   });

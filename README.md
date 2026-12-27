@@ -14,10 +14,10 @@ An **OpenCode V2** plugin for learning by building real features: small challeng
 ## Install
 
 ```sh
-opencode plugin add 'github:AshhKetchup/Training-Wheels-Protocol#v0.1.0-beta.1'
+opencode plugin add opencode-training-wheels@latest
 ```
 
-See the [publishing guide](https://github.com/AshhKetchup/Training-Wheels-Protocol/blob/main/release/PUBLISHING.md) for npm beta installation once registry publication is complete.
+The first beta is also available as `opencode-training-wheels@beta` or the GitHub tag `v0.1.0-beta.1`.
 
 ## How to Use
 
@@ -46,11 +46,14 @@ Clone this repository, then run:
 
 ```sh
 bun install
+bun run check
 bun run typecheck
 bun test
 ```
 
 Keep changes focused, add regression tests, and open a pull request. For packaging changes, also run `bun run test:package`. Configure your clone's absolute path under `plugins` in a test project's `opencode.jsonc` to try local changes.
+
+Use `fix:` for bugs, `feat:` for features, and `feat!:` / `BREAKING CHANGE:` for incompatible updates. CI checks PR titles and push commits; use the PR title when squash-merging. Run `bun run format` to fix formatting.
 
 Good contributions: clearer learning feedback, safer editor integration, better tests, and documentation. [Report bugs](https://github.com/AshhKetchup/Training-Wheels-Protocol/issues) with your OpenCode/editor versions and reproduction steps.
 
@@ -58,5 +61,6 @@ Good contributions: clearer learning feedback, safer editor integration, better 
 
 - [Learning guide and scoring rubric](https://github.com/AshhKetchup/Training-Wheels-Protocol/blob/main/docs/learning-guide.md)
 - [Publishing and releases](https://github.com/AshhKetchup/Training-Wheels-Protocol/blob/main/release/PUBLISHING.md)
+- [CI/CD setup and versioning](https://github.com/AshhKetchup/Training-Wheels-Protocol/blob/main/release/CI-CD.md)
 - [Community listings](https://github.com/AshhKetchup/Training-Wheels-Protocol/blob/main/release/COMMUNITY.md)
 - [MIT license](LICENSE)

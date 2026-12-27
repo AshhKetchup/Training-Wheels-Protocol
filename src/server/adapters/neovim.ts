@@ -27,7 +27,10 @@ function escapeVimPath(filePath: string): string {
     .replaceAll("#", "\\#");
 }
 
-function normalizeRelative(workspaceRoot: string, targetPath: string): { abs: string; rel: string } {
+function normalizeRelative(
+  workspaceRoot: string,
+  targetPath: string,
+): { abs: string; rel: string } {
   const abs = path.isAbsolute(targetPath)
     ? path.resolve(targetPath)
     : path.resolve(workspaceRoot, targetPath);
@@ -45,9 +48,11 @@ async function canonicalFilePath(filePath: string): Promise<string> {
   let ancestor = path.resolve(filePath);
   const missing: string[] = [];
   while (true) {
-    try { return path.join(await fs.realpath(ancestor), ...missing); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || path.dirname(ancestor) === ancestor) throw error;
+    try {
+      return path.join(await fs.realpath(ancestor), ...missing);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || path.dirname(ancestor) === ancestor)
+        throw error;
       missing.unshift(path.basename(ancestor));
       ancestor = path.dirname(ancestor);
     }
@@ -133,21 +138,9 @@ export class NeovimAdapter implements EditorAdapter {
     try {
       const ns = await this.rpc.request<number>("nvim_create_namespace", ["training_wheels_diff"]);
       this.diffNamespaceId = Number(ns);
-      await this.rpc.request("nvim_set_hl", [
-        0,
-        "TrainingWheelsAdded",
-        { bg: 0x163326 },
-      ]);
-      await this.rpc.request("nvim_set_hl", [
-        0,
-        "TrainingWheelsChanged",
-        { bg: 0x382a14 },
-      ]);
-      await this.rpc.request("nvim_set_hl", [
-        0,
-        "TrainingWheelsActive",
-        { bg: 0x1f4d3b },
-      ]);
+      await this.rpc.request("nvim_set_hl", [0, "TrainingWheelsAdded", { bg: 0x163326 }]);
+      await this.rpc.request("nvim_set_hl", [0, "TrainingWheelsChanged", { bg: 0x382a14 }]);
+      await this.rpc.request("nvim_set_hl", [0, "TrainingWheelsActive", { bg: 0x1f4d3b }]);
       await this.rpc.request("nvim_set_hl", [
         0,
         "TrainingWheelsSignAdd",
@@ -180,7 +173,11 @@ export class NeovimAdapter implements EditorAdapter {
       const loaded = await this.rpc.request<boolean>("nvim_buf_is_loaded", [buf]);
       if (!loaded) continue;
       const name = await this.rpc.request<string>("nvim_buf_get_name", [buf]);
-      if (typeof name === "string" && name.length > 0 && await canonicalFilePath(name) === canonicalTarget) {
+      if (
+        typeof name === "string" &&
+        name.length > 0 &&
+        (await canonicalFilePath(name)) === canonicalTarget
+      ) {
         return buf;
       }
     }
@@ -277,7 +274,9 @@ export class NeovimAdapter implements EditorAdapter {
         -1,
         false,
       ]);
-      const currentContent = linesToContent(Array.isArray(existingLines) ? existingLines.map(String) : []);
+      const currentContent = linesToContent(
+        Array.isArray(existingLines) ? existingLines.map(String) : [],
+      );
       const diffBaseline = options.previousContent ?? currentContent;
       const shouldStream = options.stream !== false;
 
@@ -361,7 +360,8 @@ export class NeovimAdapter implements EditorAdapter {
           const tagLine = Math.max(0, Math.min(diff.firstChangedLine - 1, finalLineCount - 1));
           const summaryParts: string[] = [];
           if (diff.addedLines.length > 0) summaryParts.push(`+${diff.addedLines.length} added`);
-          if (diff.changedLines.length > 0) summaryParts.push(`~${diff.changedLines.length} changed`);
+          if (diff.changedLines.length > 0)
+            summaryParts.push(`~${diff.changedLines.length} changed`);
           const tagText = `  ← ${options.label ?? "Training Wheels"} (${summaryParts.join(", ")})`;
           await this.rpc.request("nvim_buf_set_extmark", [
             0,
@@ -442,10 +442,7 @@ export class NeovimAdapter implements EditorAdapter {
       const info = await this.rpc.request<{ mode?: string; blocking?: boolean }>("nvim_get_mode");
       const mode = typeof info?.mode === "string" ? info.mode : "";
       const safe =
-        !info?.blocking &&
-        !mode.startsWith("i") &&
-        !mode.startsWith("R") &&
-        !mode.startsWith("c");
+        !info?.blocking && !mode.startsWith("i") && !mode.startsWith("R") && !mode.startsWith("c");
       if (safe) {
         try {
           await this.rpc.request("nvim_command", ["silent! wa | silent! qa!"]);
@@ -461,7 +458,8 @@ export class NeovimAdapter implements EditorAdapter {
   }
 
   async runVerification(command: string): Promise<{ exitCode: number | null; output: string }> {
-    if (!isVerificationCommand(command)) throw new Error("Use a single supported verification command.");
+    if (!isVerificationCommand(command))
+      throw new Error("Use a single supported verification command.");
     await this.ensureSafeModeForAgent();
     // Arguments are passed separately to Lua, never interpolated into executable editor code.
     const started = await this.rpc.request<{ job: number; buffer: number }>("nvim_exec_lua", [
@@ -485,8 +483,10 @@ export class NeovimAdapter implements EditorAdapter {
          return { exitCode = code, output = table.concat(lines, '\\n') }`,
         [started.job, started.buffer],
       ]);
-      if (result.exitCode >= 0) return { exitCode: result.exitCode, output: String(result.output).slice(-4000) };
-      if (Date.now() >= deadline || result.exitCode !== -1) return { exitCode: null, output: String(result.output).slice(-4000) };
+      if (result.exitCode >= 0)
+        return { exitCode: result.exitCode, output: String(result.output).slice(-4000) };
+      if (Date.now() >= deadline || result.exitCode !== -1)
+        return { exitCode: null, output: String(result.output).slice(-4000) };
     }
   }
 

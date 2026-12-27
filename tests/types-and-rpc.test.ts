@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { TrainingWheelsRpc } from "../src/rpc.js";
-import { getCurrentCell, parseProtocolArgs, type TrainingSessionState } from "../src/shared/types.js";
+import {
+  getCurrentCell,
+  parseProtocolArgs,
+  type TrainingSessionState,
+} from "../src/shared/types.js";
 
 describe("parseProtocolArgs", () => {
   test("parses empty input as start with empty task", () => {
@@ -91,9 +95,6 @@ describe("TrainingWheelsRpc", () => {
       "take_control",
       "use_agent_solution",
     ]);
-    expect(Object.keys(TrainingWheelsRpc.events).sort()).toEqual([
-      "activity",
-      "state_changed",
-    ]);
+    expect(Object.keys(TrainingWheelsRpc.events).sort()).toEqual(["activity", "state_changed"]);
   });
 });

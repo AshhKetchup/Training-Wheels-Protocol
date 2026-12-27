@@ -30,7 +30,7 @@ describe("computeLineDiff", () => {
 
 describe("buildStreamSteps", () => {
   test("streams a new file in multiple ordered chunks that reconstruct exact content", () => {
-    const content = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
+    const content = `${Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n")}\n`;
     const steps = buildStreamSteps("", content, { minChunkLines: 3, maxFrames: 10 });
 
     expect(steps.length).toBe(4);

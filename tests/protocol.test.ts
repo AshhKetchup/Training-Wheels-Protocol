@@ -35,7 +35,11 @@ class MemoryEditorAdapter implements EditorAdapter {
   readonly kind = "neovim" as const;
   readonly socketPath: string;
   readonly opened: Array<{ path: string; line?: number }> = [];
-  readonly writeCalls: Array<{ path: string; content: string; options?: WriteFileOptions | number }> = [];
+  readonly writeCalls: Array<{
+    path: string;
+    content: string;
+    options?: WriteFileOptions | number;
+  }> = [];
   readonly clearedHighlights: Array<string | undefined> = [];
   readonly announcements: string[] = [];
   readonly liveBuffers = new Map<string, string>();
@@ -174,7 +178,14 @@ describe("TrainingProtocolEngine", () => {
 
   async function startLearning(sessionID = "ses_learning") {
     await engine.startSession({ sessionID, task: "Learn validation" });
-    await engine.planCells(sessionID, [{ title: "Validate signup", goal: "Validate payload", targetFile: "src/auth.ts", learning: learningPlan }]);
+    await engine.planCells(sessionID, [
+      {
+        title: "Validate signup",
+        goal: "Validate payload",
+        targetFile: "src/auth.ts",
+        learning: learningPlan,
+      },
+    ]);
     await engine.openCell(sessionID, 0);
     await engine.chooseMode(sessionID, "human");
     editor.liveBuffers.set("src/auth.ts", "// learner code: reject missing email\n");
@@ -187,9 +198,16 @@ describe("TrainingProtocolEngine", () => {
     expect(review.state.cells[0]!.status).toBe("agent_reviewing");
     expect(review.promptText).toContain("Do NOT write code");
     expect(review.promptText).toContain("training_record_assessment");
-    await expect(engine.writeCellCode(id, { files: [{ path: "src/auth.ts", content: "agent replacement" }], explanation: "No" })).rejects.toThrow();
+    await expect(
+      engine.writeCellCode(id, {
+        files: [{ path: "src/auth.ts", content: "agent replacement" }],
+        explanation: "No",
+      }),
+    ).rejects.toThrow();
     await expect(engine.openCell(id, 0)).rejects.toThrow(/bypass/);
-    await expect(engine.planCells(id, [{ title: "Bypass", goal: "Bypass", targetFile: "src/auth.ts" }])).rejects.toThrow(/replace/);
+    await expect(
+      engine.planCells(id, [{ title: "Bypass", goal: "Bypass", targetFile: "src/auth.ts" }]),
+    ).rejects.toThrow(/replace/);
     await expect(engine.recordAssessment(id, assessmentInput(2))).rejects.toThrow(/latest/);
     const scored = await engine.recordAssessment(id, assessmentInput());
     expect(scored.control).toBe("human");
@@ -220,8 +238,12 @@ describe("TrainingProtocolEngine", () => {
     const accepted = await engine.decideCell(id, "accept");
     expect(accepted.state.completed).toBe(true);
     expect(editor.writeCalls).toEqual([]);
-    expect(await fs.readFile(path.join(tmpDir, "src/auth.ts"), "utf8")).toBe("// learner retry with type checks\n");
-    expect(accepted.state.learningNotebook!.filter((entry) => entry.kind === "attempt")).toHaveLength(2);
+    expect(await fs.readFile(path.join(tmpDir, "src/auth.ts"), "utf8")).toBe(
+      "// learner retry with type checks\n",
+    );
+    expect(
+      accepted.state.learningNotebook!.filter((entry) => entry.kind === "attempt"),
+    ).toHaveLength(2);
     expect(accepted.state.learningNotebook!.some((entry) => entry.kind === "transfer")).toBe(false);
   });
 
@@ -231,7 +253,10 @@ describe("TrainingProtocolEngine", () => {
     await engine.recordAssessment(id, assessmentInput());
     await engine.useAgentSolution(id);
     expect(engine.checkAgentWritePermission(id).allowed).toBe(true);
-    await engine.writeCellCode(id, { files: [{ path: "src/auth.ts", content: "// agent solution\n" }], explanation: "Added type checks" });
+    await engine.writeCellCode(id, {
+      files: [{ path: "src/auth.ts", content: "// agent solution\n" }],
+      explanation: "Added type checks",
+    });
     expect(engine.getState(id)!.cells[0]!.attempts[0]!.assessment!.score).toBe(58);
     expect(engine.getState(id)!.cells[0]!.learningProgress!.solutionViewed).toBe(true);
     await engine.decideCell(id, "reject", "I want another attempt");
@@ -257,18 +282,58 @@ describe("TrainingProtocolEngine", () => {
 
   test("prediction feedback is read-only, revision-specific, and preserves reflection history", async () => {
     const id = await startLearning();
-    const response = await engine.submitLearningAnswer(id, "prediction", "Missing email should fail");
+    const response = await engine.submitLearningAnswer(
+      id,
+      "prediction",
+      "Missing email should fail",
+    );
     expect(response.state.control).toBe("human");
     expect(response.state.cells[0]!.status).toBe("human_attempt");
     expect(response.promptText).toContain("Do not write files");
-    await engine.submitLearningAnswer(id, "prediction", "Missing email should fail before persistence");
-    await expect(engine.recordLearningFeedback(id, { cellIndex: 0, kind: "prediction", revision: 1, score: 7, feedback: "Good" })).rejects.toThrow(/revision/);
-    await expect(engine.recordLearningFeedback(id, { cellIndex: 0, kind: "prediction", revision: 2, score: 11, feedback: "Good" })).rejects.toThrow(/0–10/);
-    const feedback = await engine.recordLearningFeedback(id, { cellIndex: 0, kind: "prediction", revision: 2, score: 8, feedback: "Correct failure path and timing" });
+    await engine.submitLearningAnswer(
+      id,
+      "prediction",
+      "Missing email should fail before persistence",
+    );
+    await expect(
+      engine.recordLearningFeedback(id, {
+        cellIndex: 0,
+        kind: "prediction",
+        revision: 1,
+        score: 7,
+        feedback: "Good",
+      }),
+    ).rejects.toThrow(/revision/);
+    await expect(
+      engine.recordLearningFeedback(id, {
+        cellIndex: 0,
+        kind: "prediction",
+        revision: 2,
+        score: 11,
+        feedback: "Good",
+      }),
+    ).rejects.toThrow(/0–10/);
+    const feedback = await engine.recordLearningFeedback(id, {
+      cellIndex: 0,
+      kind: "prediction",
+      revision: 2,
+      score: 8,
+      feedback: "Correct failure path and timing",
+    });
     expect(feedback.control).toBe("human");
-    expect(feedback.learningNotebook!.filter((entry) => entry.kind === "prediction")).toHaveLength(2);
+    expect(feedback.learningNotebook!.filter((entry) => entry.kind === "prediction")).toHaveLength(
+      2,
+    );
     expect(feedback.cells[0]!.learningProgress!.answers[0]!.feedback!.score).toBe(8);
-    await expect(engine.recordLearningFeedback(id, { cellIndex: 0, kind: "prediction", revision: 2, score: 8, feedback: "Again" })).rejects.toThrow(/pending/);
+    await expect(
+      engine.recordLearningFeedback(id, {
+        cellIndex: 0,
+        kind: "prediction",
+        revision: 2,
+        score: 8,
+        feedback: "Again",
+      }),
+    ).rejects.toThrow(/pending/);
     expect(editor.writeCalls).toEqual([]);
   });
 
@@ -281,14 +346,27 @@ describe("TrainingProtocolEngine", () => {
     await engine.decideCell(id, "accept");
     const before = editor.liveBuffers.get("src/auth.ts");
     for (const kind of ["explanation", "transfer"] as const) {
-      await engine.submitLearningAnswer(id, kind, "Check types before persistence; optional display name must be a string", 0);
-      await engine.recordLearningFeedback(id, { cellIndex: 0, kind, revision: 1, score: 8, feedback: "Good boundary reasoning; add a concrete failing-input example." });
+      await engine.submitLearningAnswer(
+        id,
+        kind,
+        "Check types before persistence; optional display name must be a string",
+        0,
+      );
+      await engine.recordLearningFeedback(id, {
+        cellIndex: 0,
+        kind,
+        revision: 1,
+        score: 8,
+        feedback: "Good boundary reasoning; add a concrete failing-input example.",
+      });
     }
     expect(engine.getState(id)!.completed).toBe(true);
     expect(engine.getState(id)!.cells[0]!.status).toBe("accepted");
     expect(editor.liveBuffers.get("src/auth.ts")).toBe(before);
     expect(editor.writeCalls).toEqual([]);
-    expect(engine.getState(id)!.learningNotebook!.filter((entry) => entry.kind === "transfer")).toHaveLength(1);
+    expect(
+      engine.getState(id)!.learningNotebook!.filter((entry) => entry.kind === "transfer"),
+    ).toHaveLength(1);
   });
 
   test("verification blocks rewrites, checks only the approved command, and restores the learner phase", async () => {
@@ -298,9 +376,27 @@ describe("TrainingProtocolEngine", () => {
     expect(verification.promptText).toContain("unsaved Neovim");
     expect(engine.checkAgentWritePermission(id).allowed).toBe(false);
     await expect(engine.runVisibleCommand(id, "echo fake")).rejects.toThrow(/requested/);
-    await expect(engine.recordVerification(id, [{ command: "bun test other.test.ts", outcome: "passed", evidence: "Fake" }])).rejects.toThrow(/requested/);
-    await expect(engine.recordVerification(id, [{ command: learningPlan.verificationCommand!, outcome: "passed", evidence: "No real command ran" }])).rejects.toThrow(/completed/);
-    const result = await engine.recordVerification(id, [{ command: learningPlan.verificationCommand!, outcome: "not_run", evidence: "cmux unavailable; completion not observed" }]);
+    await expect(
+      engine.recordVerification(id, [
+        { command: "bun test other.test.ts", outcome: "passed", evidence: "Fake" },
+      ]),
+    ).rejects.toThrow(/requested/);
+    await expect(
+      engine.recordVerification(id, [
+        {
+          command: learningPlan.verificationCommand!,
+          outcome: "passed",
+          evidence: "No real command ran",
+        },
+      ]),
+    ).rejects.toThrow(/completed/);
+    const result = await engine.recordVerification(id, [
+      {
+        command: learningPlan.verificationCommand!,
+        outcome: "not_run",
+        evidence: "cmux unavailable; completion not observed",
+      },
+    ]);
     expect(result.cells[0]!.status).toBe("human_attempt");
     expect(result.control).toBe("human");
     expect(result.cells[0]!.learningProgress!.checks[0]!.outcome).toBe("not_run");
@@ -322,14 +418,31 @@ describe("TrainingProtocolEngine", () => {
     expect(cancelledCheck.cells[0]!.status).toBe("human_attempt");
     expect(cancelledCheck.cells[0]!.learningProgress!.checks[0]!.outcome).toBe("not_run");
     expect(cancelledCheck.cells[0]!.learningProgress!.verificationReturnStatus).toBeUndefined();
-    await expect(engine.recordVerification(id, [{ command: learningPlan.verificationCommand!, outcome: "not_run", evidence: "Late report" }])).rejects.toThrow(/running/);
+    await expect(
+      engine.recordVerification(id, [
+        { command: learningPlan.verificationCommand!, outcome: "not_run", evidence: "Late report" },
+      ]),
+    ).rejects.toThrow(/running/);
     expect(editor.writeCalls).toEqual([]);
   });
 
   test("cell paths and check commands cannot escape the project or inject shell mutations", async () => {
     await engine.startSession({ sessionID: "ses_paths" });
-    await expect(engine.planCells("ses_paths", [{ title: "Outside", goal: "No", targetFile: "../outside.ts" }])).rejects.toThrow(/inside/);
-    await expect(engine.planCells("ses_paths", [{ title: "Injection", goal: "No", targetFile: "src/auth.ts", learning: { ...learningPlan, verificationCommand: "bun test; rm src/auth.ts" } }])).rejects.toThrow(/single/);
+    await expect(
+      engine.planCells("ses_paths", [
+        { title: "Outside", goal: "No", targetFile: "../outside.ts" },
+      ]),
+    ).rejects.toThrow(/inside/);
+    await expect(
+      engine.planCells("ses_paths", [
+        {
+          title: "Injection",
+          goal: "No",
+          targetFile: "src/auth.ts",
+          learning: { ...learningPlan, verificationCommand: "bun test; rm src/auth.ts" },
+        },
+      ]),
+    ).rejects.toThrow(/single/);
     expect(engine.getState("ses_paths")!.cells).toEqual([]);
   });
 
@@ -343,19 +456,38 @@ describe("TrainingProtocolEngine", () => {
     expect(saved).toContain("Good early return");
     expect(saved).not.toContain("learner code: reject missing email");
     expect(saved).not.toContain("preCellSnapshots");
-    const restarted = new TrainingProtocolEngine({ workspaceRoot: tmpDir, cmux: new CmuxAdapter({ env: {}, runner: async () => ({ stdout: "", stderr: "off", exitCode: 1 }) }), createEditor: ({ workspaceRoot }) => new MemoryEditorAdapter(workspaceRoot) });
+    const restarted = new TrainingProtocolEngine({
+      workspaceRoot: tmpDir,
+      cmux: new CmuxAdapter({
+        env: {},
+        runner: async () => ({ stdout: "", stderr: "off", exitCode: 1 }),
+      }),
+      createEditor: ({ workspaceRoot }) => new MemoryEditorAdapter(workspaceRoot),
+    });
     try {
       const state = await restarted.startSession({ sessionID: "ses_new", task: "Practice again" });
       expect(state.learningNotebook!.filter((entry) => entry.kind === "attempt")).toHaveLength(1);
       expect(state.learningNotebook![0]!.score).toBe(58);
-    } finally { await restarted.dispose(); }
+    } finally {
+      await restarted.dispose();
+    }
   });
 
   test("executes full notebook loop: open -> try yourself -> review -> reject rollback -> retry -> accept", async () => {
     await engine.startSession({ sessionID: "ses_1", task: "Implement auth" });
     await engine.planCells("ses_1", [
-      { title: "Write login function", goal: "Validate email & password", targetFile: "src/auth.ts", targetLine: 1 },
-      { title: "Add login route", goal: "Wire POST /login", targetFile: "src/route.ts", targetLine: 1 },
+      {
+        title: "Write login function",
+        goal: "Validate email & password",
+        targetFile: "src/auth.ts",
+        targetLine: 1,
+      },
+      {
+        title: "Add login route",
+        goal: "Wire POST /login",
+        targetFile: "src/route.ts",
+        targetLine: 1,
+      },
     ]);
 
     // 1. Open Cell 1 -> State A captured, awaiting user choice.
@@ -390,7 +522,10 @@ describe("TrainingProtocolEngine", () => {
     // 4. Agent writes clean code (State C) and also touches a new helper file.
     state = await engine.writeCellCode("ses_1", {
       files: [
-        { path: "src/auth.ts", content: "export function login(email: string) { return Boolean(email); }\n" },
+        {
+          path: "src/auth.ts",
+          content: "export function login(email: string) { return Boolean(email); }\n",
+        },
         { path: "src/auth-helper.ts", content: "export const helper = true;\n" },
       ],
       explanation: "Validates non-empty email cleanly.",
@@ -401,7 +536,11 @@ describe("TrainingProtocolEngine", () => {
     expect(engine.checkAgentWritePermission("ses_1").allowed).toBe(false);
 
     // 5. User clicks [Reject] -> ENTIRE cell rolls back to State A, new file deleted, State B preserved!
-    const rejected = await engine.decideCell("ses_1", "reject", "Check password too, not just email");
+    const rejected = await engine.decideCell(
+      "ses_1",
+      "reject",
+      "Check password too, not just email",
+    );
     expect(rejected.rolledBackFiles).toEqual(["src/auth.ts", "src/auth-helper.ts"]);
     expect(await fs.readFile(path.join(tmpDir, "src/auth.ts"), "utf8")).toBe("// initial auth\n");
     await expect(fs.access(path.join(tmpDir, "src/auth-helper.ts"))).rejects.toThrow();
@@ -410,7 +549,9 @@ describe("TrainingProtocolEngine", () => {
     expect(rejected.state.cells[0]!.status).toBe("awaiting_choice");
     // Learner's original attempt history is preserved!
     expect(rejected.state.cells[0]!.attempts.length).toBe(1);
-    expect(rejected.state.cells[0]!.feedbackHistory).toEqual(["Check password too, not just email"]);
+    expect(rejected.state.cells[0]!.feedbackHistory).toEqual([
+      "Check password too, not just email",
+    ]);
 
     // 6. User chooses [Let agent do this] -> feedback passed to agent -> agent writes -> [Accept]!
     const agentChoice = await engine.chooseMode("ses_1", "agent");
@@ -420,7 +561,8 @@ describe("TrainingProtocolEngine", () => {
       files: [
         {
           path: "src/auth.ts",
-          content: "export function login(email: string, password: string) { return Boolean(email && password); }\n",
+          content:
+            "export function login(email: string, password: string) { return Boolean(email && password); }\n",
         },
       ],
       explanation: "Now checks both email and password.",
@@ -435,14 +577,17 @@ describe("TrainingProtocolEngine", () => {
   });
 
   test("never emits or stores own properties with undefined values across the full state lifecycle", async () => {
-    const started = await engine.startSession({ sessionID: "ses_json", task: "Validate JSON state" });
+    const started = await engine.startSession({
+      sessionID: "ses_json",
+      task: "Validate JSON state",
+    });
     expect(findUndefinedOwnProperties(started)).toEqual([]);
 
     const planned = await engine.planCells("ses_json", [
       { title: "Step 1", goal: "Implement step 1", targetFile: "src/auth.ts" },
     ]);
     expect(findUndefinedOwnProperties(planned)).toEqual([]);
-    expect(Object.prototype.hasOwnProperty.call(planned, "lastError")).toBe(false);
+    expect(Object.hasOwn(planned, "lastError")).toBe(false);
 
     const opened = await engine.openCell("ses_json", 0);
     expect(findUndefinedOwnProperties(opened)).toEqual([]);
@@ -459,8 +604,8 @@ describe("TrainingProtocolEngine", () => {
 
     const rejected = await engine.decideCell("ses_json", "reject", "Use a function instead");
     expect(findUndefinedOwnProperties(rejected.state)).toEqual([]);
-    expect(Object.prototype.hasOwnProperty.call(rejected.state.cells[0], "agentExplanation")).toBe(false);
-    expect(Object.prototype.hasOwnProperty.call(rejected.state.cells[0], "reviewNotes")).toBe(false);
+    expect(Object.hasOwn(rejected.state.cells[0]!, "agentExplanation")).toBe(false);
+    expect(Object.hasOwn(rejected.state.cells[0]!, "reviewNotes")).toBe(false);
 
     const stopped = await engine.stopSession("ses_json");
     expect(stopped).not.toBeNull();
@@ -505,7 +650,9 @@ describe("TrainingProtocolEngine", () => {
     const handback = await engine.giveControlBack("ses_hb", "Please finish it");
     expect(handback.state.control).toBe("agent");
     expect(handback.state.cells[0]!.status).toBe("agent_reviewing");
-    expect(handback.state.cells[0]!.attempts[0]!.files[0]!.content).toContain("learner started writing");
+    expect(handback.state.cells[0]!.attempts[0]!.files[0]!.content).toContain(
+      "learner started writing",
+    );
     expect(engine.checkAgentWritePermission("ses_hb").allowed).toBe(false);
   });
 
@@ -543,7 +690,14 @@ describe("TrainingProtocolEngine", () => {
         if (args[0] === "list-panes") {
           return {
             stdout: JSON.stringify({
-              panes: [{ ref: "pane:1", focused: true, pixel_frame: { x: 0 }, surface_refs: ["surface:1"] }],
+              panes: [
+                {
+                  ref: "pane:1",
+                  focused: true,
+                  pixel_frame: { x: 0 },
+                  surface_refs: ["surface:1"],
+                },
+              ],
             }),
             stderr: "",
             exitCode: 0,
@@ -588,7 +742,9 @@ describe("TrainingProtocolEngine", () => {
         .filter((c) => c[0] === "send")
         .map((c) => c[5])
         .join("");
-      expect(typedText).toContain(`mkdir -p web && nvim --listen ${liveEditor.socketPath} web/index.html`);
+      expect(typedText).toContain(
+        `mkdir -p web && nvim --listen ${liveEditor.socketPath} web/index.html`,
+      );
       expect(liveEditor.connected).toBe(true);
 
       await shellEngine.chooseMode("ses_shell", "agent");

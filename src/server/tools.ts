@@ -1,12 +1,16 @@
 import type { Plugin } from "@opencode/plugin";
 import type { CellDraft } from "../shared/types.js";
 import type { CellFileChange, TrainingProtocolEngine } from "./protocol.js";
-import { checkResultSchema, learningPlanSchema, rubricSchema, type AssessmentInput, type CheckResult, type LearningQuestionKind } from "../shared/learning.js";
+import {
+  checkResultSchema,
+  learningPlanSchema,
+  rubricSchema,
+  type AssessmentInput,
+  type CheckResult,
+  type LearningQuestionKind,
+} from "../shared/learning.js";
 
-export async function registerTrainingTools(
-  ctx: Plugin.Context,
-  engine: TrainingProtocolEngine,
-) {
+export async function registerTrainingTools(ctx: Plugin.Context, engine: TrainingProtocolEngine) {
   return ctx.tool.transform((editor) => {
     editor.namespace({
       name: "training",
@@ -22,7 +26,10 @@ export async function registerTrainingTools(
       input: {
         type: "object",
         properties: {
-          task: { type: "string", description: "Short summary of the overall feature being built." },
+          task: {
+            type: "string",
+            description: "Short summary of the overall feature being built.",
+          },
           cells: {
             type: "array",
             minItems: 1,
@@ -96,7 +103,7 @@ export async function registerTrainingTools(
     editor.add({
       name: "write_cell_code",
       description:
-         "Write the current cell visibly only after explicit learner approval. For learner attempts, first use record_assessment and wait for their solution request. Then pause for Accept/Reject.",
+        "Write the current cell visibly only after explicit learner approval. For learner attempts, first use record_assessment and wait for their solution request. Then pause for Accept/Reject.",
       options: { namespace: "training", codemode: false },
       input: {
         type: "object",
@@ -117,11 +124,13 @@ export async function registerTrainingTools(
           },
           explanation: {
             type: "string",
-            description: "Clear explanation of what this cell does, why it is written this way, and what to look at.",
+            description:
+              "Clear explanation of what this cell does, why it is written this way, and what to look at.",
           },
           reviewNotes: {
             type: "string",
-            description: "When reviewing a learner attempt, explain what worked and what shortcomings were fixed.",
+            description:
+              "When reviewing a learner attempt, explain what worked and what shortcomings were fixed.",
           },
           targetLine: { type: "integer", minimum: 1 },
         },
@@ -150,51 +159,87 @@ export async function registerTrainingTools(
 
     editor.add({
       name: "record_assessment",
-      description: "Score the latest captured learner implementation with evidence, preserve their code, and return control for retry/keep/agent-solution choice. Never grade the agent's replacement code.",
+      description:
+        "Score the latest captured learner implementation with evidence, preserve their code, and return control for retry/keep/agent-solution choice. Never grade the agent's replacement code.",
       options: { namespace: "training", codemode: false },
       input: {
         type: "object",
         properties: {
-          attemptNumber: { type: "integer", minimum: 1 }, rubric: rubricSchema,
+          attemptNumber: { type: "integer", minimum: 1 },
+          rubric: rubricSchema,
           strengths: { type: "array", items: { type: "string" }, maxItems: 12 },
           improvements: { type: "array", items: { type: "string" }, maxItems: 12 },
           nextStep: { type: "string", minLength: 1, maxLength: 4000 },
           checks: { type: "array", items: checkResultSchema, maxItems: 12 },
         },
-        required: ["attemptNumber", "rubric", "strengths", "improvements", "nextStep", "checks"], additionalProperties: false,
+        required: ["attemptNumber", "rubric", "strengths", "improvements", "nextStep", "checks"],
+        additionalProperties: false,
       },
       execute: async (raw, context) => {
         const state = await engine.recordAssessment(context.sessionID, raw as AssessmentInput);
-        return { content: `Scored feedback recorded. Status: awaiting_revision. Learner code was NOT changed. STOP and wait for Retry my implementation, Keep my implementation, or Show agent solution.\n${JSON.stringify(state.cells[state.currentCellIndex]!.attempts.at(-1)!.assessment)}` };
+        return {
+          content: `Scored feedback recorded. Status: awaiting_revision. Learner code was NOT changed. STOP and wait for Retry my implementation, Keep my implementation, or Show agent solution.\n${JSON.stringify(state.cells[state.currentCellIndex]!.attempts.at(-1)!.assessment)}`,
+        };
       },
     });
 
     editor.add({
       name: "record_learning_feedback",
-      description: "Give 0–10 evidence-based feedback on a specific pending prediction, explain-back, or transfer response. Does not change editor control or code.",
+      description:
+        "Give 0–10 evidence-based feedback on a specific pending prediction, explain-back, or transfer response. Does not change editor control or code.",
       options: { namespace: "training", codemode: false },
       input: {
         type: "object",
         properties: {
-          cellIndex: { type: "integer", minimum: 0 }, kind: { type: "string", enum: ["prediction", "explanation", "transfer"] },
-          revision: { type: "integer", minimum: 1 }, score: { type: "integer", minimum: 0, maximum: 10 }, feedback: { type: "string", minLength: 1, maxLength: 4000 },
+          cellIndex: { type: "integer", minimum: 0 },
+          kind: { type: "string", enum: ["prediction", "explanation", "transfer"] },
+          revision: { type: "integer", minimum: 1 },
+          score: { type: "integer", minimum: 0, maximum: 10 },
+          feedback: { type: "string", minLength: 1, maxLength: 4000 },
         },
-        required: ["cellIndex", "kind", "revision", "score", "feedback"], additionalProperties: false,
+        required: ["cellIndex", "kind", "revision", "score", "feedback"],
+        additionalProperties: false,
       },
       execute: async (raw, context) => {
-        await engine.recordLearningFeedback(context.sessionID, raw as { cellIndex: number; kind: LearningQuestionKind; revision: number; score: number; feedback: string });
-        return { content: "Learning response feedback saved in the panel and notebook. STOP; do not edit code or advance cells." };
+        await engine.recordLearningFeedback(
+          context.sessionID,
+          raw as {
+            cellIndex: number;
+            kind: LearningQuestionKind;
+            revision: number;
+            score: number;
+            feedback: string;
+          },
+        );
+        return {
+          content:
+            "Learning response feedback saved in the panel and notebook. STOP; do not edit code or advance cells.",
+        };
       },
     });
 
     editor.add({
       name: "record_verification",
-      description: "Finish a learner-requested verification and return to their previous phase without rewriting code. Report not_run when the output does not confirm completion; all results are labeled model-reported.",
+      description:
+        "Finish a learner-requested verification and return to their previous phase without rewriting code. Report not_run when the output does not confirm completion; all results are labeled model-reported.",
       options: { namespace: "training", codemode: false },
-      input: { type: "object", properties: { checks: { type: "array", items: checkResultSchema, minItems: 1, maxItems: 1 } }, required: ["checks"], additionalProperties: false },
+      input: {
+        type: "object",
+        properties: {
+          checks: { type: "array", items: checkResultSchema, minItems: 1, maxItems: 1 },
+        },
+        required: ["checks"],
+        additionalProperties: false,
+      },
       execute: async (raw, context) => {
-        await engine.recordVerification(context.sessionID, (raw as { checks: CheckResult[] }).checks);
-        return { content: "Verification results saved; original cell phase and control restored. STOP and let the learner continue." };
+        await engine.recordVerification(
+          context.sessionID,
+          (raw as { checks: CheckResult[] }).checks,
+        );
+        return {
+          content:
+            "Verification results saved; original cell phase and control restored. STOP and let the learner continue.",
+        };
       },
     });
 
